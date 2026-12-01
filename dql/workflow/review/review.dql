@@ -1,0 +1,37 @@
+#package('internal/workflow/review')
+#setting($_ = $input_type('ReviewInput'))
+#setting($_ = $output_type('ReviewOutput'))
+#setting($_ = $case_format('lc'))
+#setting($_ = $route('/internal/workflow/review','GET'))
+#setting($_ = $internal(true))
+#setting($_ = $connector('workflow'))
+
+#define($_ = $ScopeID<[]byte>(query/scopeID).Required())
+#define($_ = $TaskID<[]byte>(query/taskID).Required())
+
+#define($_ = $Reviews<[]*Review>(output/view))
+
+SELECT a.*, type(a,'Review'),
+       CAST(a.run_id AS []byte),
+       CAST(a.visit_id AS []byte),
+       CAST(a.node_id AS []byte),
+       CAST(a.assignee_key AS []byte),
+       CAST(a.review_hash AS []byte),
+       CAST(a.business_state AS []byte),
+       CAST(a.definition_provider AS []byte), CAST(a.definition_revision AS []byte),
+       CAST(a.definition_uri AS string), CAST(a.definition_snapshot_ref AS string),
+       CAST(a.definition_hash AS []byte),
+       CAST(a.checkpoint_bytes AS []byte),
+       CAST(a.started_by AS []byte),
+       CAST(a.expected_step_version AS int),
+       CAST(a.step_version AS int),
+       CAST(a.state_version AS int),
+       CAST(a.receipt_hash AS string),
+       CAST(a.receipt_actor AS string),
+       CAST(a.run_status AS string),
+       CAST(a.step_status AS string),
+       CAST(a.task_status AS string),
+       CAST(a.step_policy AS string),
+       CAST(a.run_policy AS string),
+       CAST(a.assignee_kind AS string)
+FROM (${embed:sql/rows.sql}) a

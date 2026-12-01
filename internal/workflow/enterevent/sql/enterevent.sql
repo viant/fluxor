@@ -1,0 +1,1 @@
+$dml.Execute("INSERT INTO workflow_event (scope_id,run_id,visit_id,sequence_no,event_kind,actor_subject,policy_ref,recorded_at) VALUES (UNHEX(?),UNHEX(?),UNHEX(?),?,?,UNHEX(?),?,CURRENT_TIMESTAMP)", $Input.ScopeHex, $Input.RunHex, $Input.VisitHex, $Input.Sequence, $Input.EventKind, $Input.ActorHex, $Input.Policy)

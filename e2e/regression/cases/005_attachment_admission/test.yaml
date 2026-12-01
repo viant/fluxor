@@ -1,0 +1,187 @@
+init:
+  runDir: $params.runDir
+  project: $params.project
+pipeline:
+  host:
+    action: run
+    request: '@../../common/serve'
+    sharedState: true
+    params:
+      runDir: $runDir
+      definition: ${project}/e2e/regression/common/review.json
+      revision: attach
+  startWithFiles:
+    action: http/runner:send
+    requests:
+      - URL: $workflowURL
+        Method: POST
+        Header:
+          Content-Type: [application/json]
+          Accept: [application/json]
+          Authorization: ['Bearer fixture-files']
+          MCP-Protocol-Version: ['2026-07-28']
+          Mcp-Method: [tools/call]
+          Mcp-Name: [workflow_start]
+        JSONBody:
+          jsonrpc: '2.0'
+          id: startWithFiles
+          method: tools/call
+          params:
+            name: workflow_start
+            arguments: {uri: 'workflow://example/document-review', key: create-files, attachments: [{port: evidence, target: 'file://fixture/review.pdf', visibility: public}, {port: evidence, target: 'file://fixture/review.xlsx'}]}
+            _meta:
+              io.modelcontextprotocol/protocolVersion: '2026-07-28'
+              io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
+        expect:
+          Code: 200
+          JSONBody:
+            jsonrpc: '2.0'
+            id: startWithFiles
+            result:
+              structuredContent:
+                "@length@references": 2
+                references:
+                  - {visibility: public, target: 'file://fixture/review.pdf', port: evidence, ordinal: 0}
+                  - {visibility: private, target: 'file://fixture/review.xlsx', port: evidence, ordinal: 1}
+  run:
+    action: nop
+    init:
+      admission: $AsMap($startWithFiles.Responses[0].Body)
+      runID: $admission.result.structuredContent.id
+  replay:
+    action: http/runner:send
+    requests:
+      - URL: $workflowURL
+        Method: POST
+        Header:
+          Content-Type: [application/json]
+          Accept: [application/json]
+          Authorization: ['Bearer fixture-files']
+          MCP-Protocol-Version: ['2026-07-28']
+          Mcp-Method: [tools/call]
+          Mcp-Name: [workflow_start]
+        JSONBody:
+          jsonrpc: '2.0'
+          id: replay
+          method: tools/call
+          params:
+            name: workflow_start
+            arguments: {uri: 'workflow://example/document-review', key: create-files, attachments: [{port: evidence, target: 'file://fixture/review.pdf', visibility: public}, {port: evidence, target: 'file://fixture/review.xlsx'}]}
+            _meta:
+              io.modelcontextprotocol/protocolVersion: '2026-07-28'
+              io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
+        expect:
+          Code: 200
+          JSONBody:
+            jsonrpc: '2.0'
+            id: replay
+            result:
+              structuredContent:
+                "@length@references": 2
+                references:
+                  - {visibility: public, target: 'file://fixture/review.pdf', port: evidence, ordinal: 0}
+                  - {visibility: private, target: 'file://fixture/review.xlsx', port: evidence, ordinal: 1}
+  publicReader:
+    action: http/runner:send
+    requests:
+      - URL: $workflowURL
+        Method: POST
+        Header:
+          Content-Type: [application/json]
+          Accept: [application/json]
+          Authorization: ['Bearer fixture-files-observer']
+          MCP-Protocol-Version: ['2026-07-28']
+          Mcp-Method: [tools/call]
+          Mcp-Name: [workflow_get_run]
+        JSONBody:
+          jsonrpc: '2.0'
+          id: publicReader
+          method: tools/call
+          params:
+            name: workflow_get_run
+            arguments: {id: '$runID'}
+            _meta:
+              io.modelcontextprotocol/protocolVersion: '2026-07-28'
+              io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
+        expect:
+          Code: 200
+          JSONBody:
+            jsonrpc: '2.0'
+            id: publicReader
+            result:
+              structuredContent:
+                "@length@references": 1
+                references:
+                  - {visibility: public, target: 'file://fixture/review.pdf'}
+  rejectVisibility:
+    action: http/runner:send
+    requests:
+      - URL: $workflowURL
+        Method: POST
+        Header:
+          Content-Type: [application/json]
+          Accept: [application/json]
+          Authorization: ['Bearer fixture-files']
+          MCP-Protocol-Version: ['2026-07-28']
+          Mcp-Method: [tools/call]
+          Mcp-Name: [workflow_start]
+        JSONBody:
+          jsonrpc: '2.0'
+          id: rejectVisibility
+          method: tools/call
+          params:
+            name: workflow_start
+            arguments: {uri: 'workflow://example/document-review', key: invalid-files, attachments: [{port: evidence, target: 'file://fixture/review.pdf', visibility: everyone}, {port: evidence, target: 'file://fixture/review.xlsx'}]}
+            _meta:
+              io.modelcontextprotocol/protocolVersion: '2026-07-28'
+              io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
+        expect:
+          Code: 200
+          JSONBody:
+            jsonrpc: '2.0'
+            id: rejectVisibility
+            error: {code: -32602}
+  rejectFile:
+    action: http/runner:send
+    requests:
+      - URL: $workflowURL
+        Method: POST
+        Header:
+          Content-Type: [application/json]
+          Accept: [application/json]
+          Authorization: ['Bearer fixture-files']
+          MCP-Protocol-Version: ['2026-07-28']
+          Mcp-Method: [tools/call]
+          Mcp-Name: [workflow_start]
+        JSONBody:
+          jsonrpc: '2.0'
+          id: rejectFile
+          method: tools/call
+          params:
+            name: workflow_start
+            arguments: {uri: 'workflow://example/document-review', key: denied-files, attachments: [{port: evidence, target: 'file://fixture/review.pdf', visibility: public}, {port: evidence, target: 'file://fixture/unknown.bin'}]}
+            _meta:
+              io.modelcontextprotocol/protocolVersion: '2026-07-28'
+              io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
+        expect:
+          Code: 200
+          JSONBody:
+            jsonrpc: '2.0'
+            id: rejectFile
+            error: {code: -32000}
+  persisted:
+    action: dsunit:query
+    datastore: fluxor
+    SQL: |
+      SELECT v.visibility, b.ordinal_no AS position_no, v.target_ref, LENGTH(v.target_hash) AS hash_size
+      FROM workflow_value v JOIN workflow_value_binding b ON v.scope_id=b.scope_id AND v.run_id=b.run_id AND v.value_id=b.value_id
+      WHERE HEX(v.run_id)=HEX('${runID}') ORDER BY b.ordinal_no
+    expect:
+      - {visibility: public, position_no: 0, target_ref: 'file://fixture/review.pdf', hash_size: 32}
+      - {visibility: private, position_no: 1, target_ref: 'file://fixture/review.xlsx', hash_size: 32}
+  rejected:
+    action: dsunit:query
+    datastore: fluxor
+    SQL: SELECT COUNT(*) AS partial_runs FROM workflow_run WHERE HEX(start_key) IN (HEX('invalid-files'),HEX('denied-files'))
+    expect:
+      - {partial_runs: 0}

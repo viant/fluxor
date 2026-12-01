@@ -1,0 +1,17 @@
+#package('internal/workflow/resumerun')
+#setting($_ = $input_type('ResumerunInput'))
+#setting($_ = $output_type('ResumerunOutput'))
+#setting($_ = $case_format('lc'))
+#setting($_ = $route('/internal/workflow/resumerun','PUT'))
+#setting($_ = $internal(true))
+#setting($_ = $connector('workflow'))
+
+#define($_ = $BusinessHex<string>(query/businessHex).Required())
+#define($_ = $NewStatus<string>(query/newStatus).Required())
+#define($_ = $ScopeHex<string>(query/scopeHex).Required())
+#define($_ = $RunHex<string>(query/runHex).Required())
+#define($_ = $RunVersion<int>(query/runVersion).Required())
+
+#define($_ = $Status<string>(output/status))
+
+$dml.Execute("UPDATE workflow_run SET status=?,ended_at=CASE WHEN ?='failed' THEN CURRENT_TIMESTAMP ELSE NULL END,state_version=state_version+1,updated_at=CURRENT_TIMESTAMP,business_state=COALESCE(UNHEX(NULLIF(?,'')),business_state) WHERE scope_id=UNHEX(?) AND run_id=UNHEX(?) AND status='waiting' AND state_version=?", $Input.NewStatus, $Input.NewStatus, $Input.BusinessHex, $Input.ScopeHex, $Input.RunHex, $Input.RunVersion)

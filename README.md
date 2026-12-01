@@ -1,6 +1,35 @@
-# Fluxor: A Generic Workflow Engine
+# Fluxor
 
-Fluxor is a powerful, Go-based workflow engine that allows you to define, execute, and manage complex workflows with custom actions and executors. This README provides an overview of Fluxor's architecture, features, and how to use it effectively.
+Fluxor is an embeddable Go workflow engine. AI Studio authors and publishes workflow definitions. Fluxor runs them and stores their state in SQLite or MySQL.
+
+## Durable workflow storage
+
+Initialize an empty SQLite or MySQL 8 database with [Fluxor’s execution schema](schema/workflow.sql). Fluxor embeds this file as `schema.Workflow`. Studio preview, Datly transcription and the Endly suites all use it. Open the durable engine with `fluxor.Open(ctx, db, host)`, where `host` resolves published definitions and authorizes run and artifact reads. Close the service before closing the SQL pool. For SQLite, enable foreign keys on each connection. Use UTC for database sessions.
+
+A worker can call `service.WorkNext(ctx, ttl)` to poll the shared queue or `service.WorkDispatch(ctx, scopeID, dispatchID, ttl)` for a serverless notification. For a human step, Fluxor opens the declared user, role or group assignment and puts the run into the waiting state. A terminal step completes the run. Each change commits with its dispatch receipt and history event.
+
+For a message step, configure the recipient account user, body and delivery outcome in the builder. An attachment port selects run inputs or outputs from the latest completed visit of a named step. Fluxor pins the ordered file bindings when it queues the message and checks sender and recipient access before delivery. The host implements `workflow.MessageChannel` with a receipt lookup and an idempotent send keyed by the dispatch ID. A replacement worker looks up the receipt before sending. Studio previews use a disposable mailbox.
+
+A host admitting an AI step supplies the exact agent revision and optional playbook revision and SHA-256 in `workflow.Revision.Executors`, keyed by step ID. Fluxor records these selections at admission and on the corresponding visit.
+
+Use `workflow_list_runs` to page through visible runs in the current workspace. It accepts an optional workflow URI and execution status. Use `workflow_get_run` to read the details of a selected run.
+
+A client can list its assignments with `workflow_list_assignments` and inspect the pinned outcomes with `workflow_get_assignment`. To submit an outcome, call `workflow_respond` with the task ID, review hash, expected step version and a request key. The host supplies direct human-interaction evidence through `HumanDecisionAuthority`. The decision, output attachments, successor visit and dispatch commit together. Repeat the same request to retrieve its receipt.
+
+AI Studio’s **Test locally** tab runs a selected saved workflow in a disposable SQLite database. It displays the visited steps and lets the author try each available human outcome. The Studio test method also accepts a scenario such as `{"decisions":[{"step":"review","outcome":"approve"}]}`. Omitting decisions stops the preview at the first human wait.
+
+## Durable workflow end-to-end tests
+
+Run the Platform v1 Endly runner from the `e2e` directory. The default suite provisions a disposable Docker MySQL 8 instance on a loopback port. Both database targets apply `schema/workflow.sql`, verify its table inventory and hydrate the numbered cases with DSUnit.
+
+```sh
+cd e2e
+endly -r=run
+endly -r=run driver=sqlite
+endly -r=run -selector-mode=path -i=test_run_attachment_visibility driver=sqlite
+```
+
+On Docker Desktop, set `DOCKER_HOST` to the active context’s socket if Endly cannot connect. The cases under `regression/cases` carry their own `test.yaml` and `dbsetup/fluxor` fixtures. They exercise the MCP host and check committed rows through an independent database connection. The human-dispatch case starts a review via MCP, delivers the notification to two fresh worker processes and verifies that the inbox contains one assignment. Go and Python 3 are required for the host and worker race.
 
 ## Table of Contents
 

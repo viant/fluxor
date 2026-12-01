@@ -1,0 +1,17 @@
+#package('internal/workflow/findscope')
+
+#setting($_ = $input_type('ScopeInput'))
+#setting($_ = $output_type('ScopeOutput'))
+#setting($_ = $case_format('lc'))
+#setting($_ = $route('/internal/workflow/findscope','GET'))
+#setting($_ = $internal(true))
+#setting($_ = $connector('workflow'))
+
+#define($_ = $ScopeID<[]byte>(query/scopeId).Required())
+#define($_ = $Scopes<[]*Scope>(output/view))
+
+SELECT scopes.*, type(scopes,'Scope'),
+       CAST(scopes.scope_id AS []byte), CAST(scopes.issuer_id AS []byte),
+       CAST(scopes.tenant_id AS []byte), CAST(scopes.account_id AS []byte),
+       CAST(scopes.workspace_id AS []byte)
+FROM (${embed:sql/scope.sql}) scopes

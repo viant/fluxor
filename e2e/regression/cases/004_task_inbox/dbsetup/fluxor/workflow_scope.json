@@ -1,0 +1,9 @@
+[
+  {
+    "scope_id": "$Base64Decode('kqPzbwg/mkTXbCT/1m5dfDq/JqOxqeuUp8VQaeJbn4Q=')",
+    "issuer_id": "fixture",
+    "tenant_id": "tenant",
+    "account_id": "account-tasks",
+    "workspace_id": "workspace"
+  }
+]

@@ -1,0 +1,18 @@
+#package('internal/workflow/sendintent')
+#setting($_ = $input_type('SendintentInput'))
+#setting($_ = $output_type('SendintentOutput'))
+#setting($_ = $case_format('lc'))
+#setting($_ = $route('/internal/workflow/sendintent','PUT'))
+#setting($_ = $internal(true))
+#setting($_ = $connector('workflow'))
+
+#define($_ = $Kind<string>(query/kind).Required())
+#define($_ = $ScopeHex<string>(query/scopeHex).Required())
+#define($_ = $RunHex<string>(query/runHex).Required())
+#define($_ = $DispatchHex<string>(query/dispatchHex).Required())
+#define($_ = $VisitHex<string>(query/visitHex).Required())
+#define($_ = $RequestHex<string>(query/requestHex).Required())
+
+#define($_ = $Status<string>(output/status))
+
+$dml.Execute("INSERT INTO workflow_dispatch(scope_id,run_id,dispatch_id,visit_id,attempt_no,action_key,dispatch_kind,request_bytes,status) VALUES(UNHEX(?),UNHEX(?),UNHEX(?),UNHEX(?),CASE WHEN ?='agent' THEN 1 ELSE NULL END,UNHEX(HEX(?)),?,UNHEX(?),'ready')", $Input.ScopeHex, $Input.RunHex, $Input.DispatchHex, $Input.VisitHex, $Input.Kind, $Input.Kind, $Input.Kind, $Input.RequestHex)

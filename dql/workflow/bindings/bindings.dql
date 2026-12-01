@@ -1,0 +1,18 @@
+#package('internal/workflow/bindings')
+#setting($_ = $input_type('BindingsInput'))
+#setting($_ = $output_type('BindingsOutput'))
+#setting($_ = $case_format('lc'))
+#setting($_ = $route('/internal/workflow/bindings','GET'))
+#setting($_ = $internal(true))
+#setting($_ = $connector('workflow'))
+
+#define($_ = $ScopeID<[]byte>(query/scopeId).Required())
+#define($_ = $RunID<[]byte>(query/runId).Required())
+#define($_ = $ReadPrivate<int>(query/readPrivate).Required())
+#define($_ = $Bindings<[]*Binding>(output/view))
+
+SELECT b.*, type(b,'Binding'), CAST(b.visit_id AS []byte),
+       CAST(b.binding_id AS []byte), CAST(b.value_id AS []byte), CAST(b.port_name AS []byte),
+       CAST(b.owner_subject AS []byte), CAST(b.target_revision AS []byte),
+       CAST(b.target_hash AS []byte), CAST(b.ordinal_no AS int)
+FROM (${embed:sql/bindings.sql}) b

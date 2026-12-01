@@ -1,0 +1,1 @@
+$dml.Execute("INSERT INTO workflow_dispatch(scope_id,run_id,dispatch_id,visit_id,action_key,dispatch_kind,request_bytes,status) VALUES(UNHEX(?),UNHEX(?),UNHEX(?),UNHEX(?),UNHEX('656E746572'),'resume',UNHEX('7B7D'),'ready')", $Input.ScopeHex, $Input.RunHex, $Input.DispatchHex, $Input.VisitHex)

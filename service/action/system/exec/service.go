@@ -47,7 +47,7 @@ func (s *Service) Execute(ctx context.Context, input *Input, output *Output) err
 
 	if input.Workdir == "" {
 		if cmd := input.HasFSCommand(); cmd != "" {
-			return fmt.Errorf("workdir is required for " + cmd)
+			return fmt.Errorf("workdir is required for %s", cmd)
 		}
 	}
 	// Set working directory if specified

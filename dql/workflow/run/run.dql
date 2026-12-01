@@ -1,0 +1,27 @@
+#package('internal/workflow/run')
+
+#setting($_ = $input_type('RunInput'))
+#setting($_ = $output_type('RunOutput'))
+#setting($_ = $case_format('lc'))
+#setting($_ = $route('/internal/workflow/run', 'GET'))
+#setting($_ = $internal(true))
+#setting($_ = $connector('workflow'))
+
+#define($_ = $ScopeID<[]byte>(query/scopeId).Required())
+#define($_ = $RunID<[]byte>(query/runId).Required())
+#define($_ = $Runs<[]*Run>(output/view))
+
+SELECT runs.*,
+       type(runs, 'Run'),
+       CAST(runs.scope_id AS []byte),
+       CAST(runs.run_id AS []byte),
+       CAST(runs.started_by AS []byte),
+       CAST(runs.start_key AS []byte),
+       CAST(runs.start_hash AS []byte),
+       CAST(runs.definition_provider AS []byte),
+       CAST(runs.definition_key AS []byte),
+       CAST(runs.definition_revision AS []byte),
+       CAST(runs.definition_hash AS []byte),
+       CAST(runs.business_state AS []byte),
+       CAST(runs.checkpoint_bytes AS []byte)
+FROM (${embed:sql/runs.sql}) runs

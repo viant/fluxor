@@ -1,0 +1,66 @@
+#package('internal/workflow/start')
+#import('key','github.com/viant/fluxor/internal/workflow/key')
+
+#setting($_ = $input_type('StartInput'))
+#setting($_ = $output_type('StartOutput'))
+#setting($_ = $case_format('lc'))
+#setting($_ = $route('/internal/workflow/start', 'POST'))
+#setting($_ = $internal(true))
+#setting($_ = $connector('workflow'))
+
+#define($_ = $Data<[]*Run>(output/body))
+
+SELECT runs.*,
+       visits.*,
+       events.*,
+       work.*, artifacts.*, slots.*,
+       type(artifacts,'Artifact'), type(slots,'Slot'),
+       CAST(artifacts.scope_id AS key.Binary), CAST(artifacts.run_id AS key.Binary),
+       CAST(artifacts.value_id AS key.Binary), CAST(artifacts.owner_subject AS []byte),
+       CAST(artifacts.target_revision AS []byte), CAST(artifacts.target_hash AS []byte),
+       CAST(slots.scope_id AS key.Binary), CAST(slots.run_id AS key.Binary),
+       tag(slots.scope_id, 'refKey:"scope_id,run_id,value_id" sqlx:"scope_id,refTable=workflow_value,refColumn=scope_id,required=true,primaryKey=true"'),
+       tag(slots.run_id, 'refKey:"scope_id,run_id,value_id" sqlx:"run_id,refTable=workflow_value,refColumn=run_id,required=true,primaryKey=true"'),
+       CAST(slots.binding_id AS key.Binary), CAST(slots.value_id AS key.Binary),
+       CAST(slots.port_name AS []byte),
+       type(runs, 'Run'),
+       type(visits, 'StepRun'),
+       type(events, 'Event'),
+       type(work, 'Dispatch'),
+       CAST(work.scope_id AS key.Binary), CAST(work.run_id AS key.Binary),
+       CAST(work.visit_id AS key.Binary), CAST(work.dispatch_id AS key.Binary),
+       CAST(work.action_key AS []byte), CAST(work.request_bytes AS []byte),
+       CAST(runs.scope_id AS key.Binary),
+       CAST(runs.run_id AS key.Binary),
+       CAST(runs.started_by AS []byte),
+       CAST(runs.start_key AS []byte),
+       CAST(runs.start_hash AS []byte),
+       CAST(runs.definition_provider AS []byte),
+       CAST(runs.definition_key AS []byte),
+       CAST(runs.definition_revision AS []byte),
+       CAST(runs.definition_hash AS []byte),
+       CAST(runs.business_state AS []byte),
+       CAST(runs.checkpoint_bytes AS []byte),
+       CAST(visits.scope_id AS key.Binary),
+       CAST(visits.run_id AS key.Binary),
+       CAST(visits.visit_id AS key.Binary),
+       CAST(visits.node_id AS []byte),
+       CAST(visits.owner_subject AS []byte),
+       CAST(visits.executor_agent_revision AS []byte),
+       CAST(visits.playbook_revision AS []byte),
+       CAST(visits.playbook_hash AS []byte),
+       CAST(events.scope_id AS key.Binary),
+       CAST(events.run_id AS key.Binary),
+       CAST(events.actor_subject AS []byte),
+       CAST(events.event_bytes AS []byte)
+FROM (${embed:sql/runs.sql}) runs
+LEFT JOIN (${embed:sql/visits.sql}) visits
+ ON visits.scope_id = runs.scope_id AND visits.run_id = runs.run_id
+LEFT JOIN (${embed:sql/events.sql}) events
+ ON events.scope_id = runs.scope_id AND events.run_id = runs.run_id
+LEFT JOIN (${embed:sql/work.sql}) work
+ ON work.scope_id = visits.scope_id AND work.run_id = visits.run_id AND work.visit_id = visits.visit_id
+LEFT JOIN (${embed:sql/artifacts.sql}) artifacts
+ ON artifacts.scope_id=runs.scope_id AND artifacts.run_id=runs.run_id
+LEFT JOIN (${embed:sql/slots.sql}) slots
+ ON slots.scope_id=artifacts.scope_id AND slots.run_id=artifacts.run_id AND slots.value_id=artifacts.value_id

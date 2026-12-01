@@ -1,0 +1,1 @@
+$dml.Execute("INSERT INTO workflow_value (scope_id,run_id,value_id,producer_visit,value_kind,visibility,owner_subject,policy_ref,payload_bytes,created_at) VALUES(UNHEX(?),UNHEX(?),UNHEX(?),UNHEX(?),'json','private',UNHEX(?),?,UNHEX(?),CURRENT_TIMESTAMP)", $Input.ScopeHex, $Input.RunHex, $Input.ValueHex, $Input.VisitHex, $Input.OwnerHex, $Input.Policy, $Input.PayloadHex)

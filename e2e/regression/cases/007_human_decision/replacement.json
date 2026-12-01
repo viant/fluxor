@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "start": "review",
+  "tasks": {
+    "review-document": {
+      "kind": "human",
+      "outcomes": [
+        "approve",
+        "reject"
+      ]
+    },
+    "finish": {
+      "kind": "terminal"
+    }
+  },
+  "steps": {
+    "review": {
+      "task": "review-document",
+      "performer": {
+        "kind": "role",
+        "ref": "reviewers"
+      },
+      "transitions": {
+        "approve": {
+          "to": "rejected",
+          "businessState": "rejected"
+        },
+        "reject": {
+          "to": "accepted",
+          "businessState": "accepted"
+        }
+      }
+    },
+    "accepted": {
+      "task": "finish"
+    },
+    "rejected": {
+      "task": "finish"
+    }
+  }
+}

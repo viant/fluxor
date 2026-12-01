@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1, "start": "notify",
+  "tasks": {"notice": {"kind": "message", "outcomes": ["sent"]}, "finish": {"kind": "terminal"}},
+  "steps": {
+    "notify": {"task": "notice", "message": {"recipient": "observer", "body": "Review accepted", "attachments": [{"port": "review"}]},
+      "transitions": {"sent": {"to": "done", "businessState": "notified"}}},
+    "done": {"task": "finish"}
+  }
+}

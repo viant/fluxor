@@ -1,0 +1,22 @@
+#package('internal/workflow/decide')
+#setting($_ = $input_type('DecideInput'))
+#setting($_ = $output_type('DecideOutput'))
+#setting($_ = $case_format('lc'))
+#setting($_ = $route('/internal/workflow/decide','PUT'))
+#setting($_ = $internal(true))
+#setting($_ = $connector('workflow'))
+
+#define($_ = $ScopeHex<string>(query/scopeHex).Required())
+#define($_ = $TaskHex<string>(query/taskHex).Required())
+#define($_ = $KeyHex<string>(query/keyHex).Required())
+#define($_ = $RequestHex<string>(query/requestHex).Required())
+#define($_ = $ActorHex<string>(query/actorHex).Required())
+#define($_ = $OutcomeHex<string>(query/outcomeHex).Required())
+#define($_ = $ReviewHex<string>(query/reviewHex).Required())
+#define($_ = $StepVersion<int>(query/stepVersion).Required())
+#define($_ = $Policy<string>(query/policy).Required())
+#define($_ = $ResponseHex<string>(query/responseHex).Required())
+
+#define($_ = $Status<string>(output/status))
+
+$dml.Execute("INSERT INTO workflow_decision(scope_id,task_id,request_key,request_hash,actor_subject,outcome_key,reviewed_hash,reviewed_version,policy_ref,response_bytes,decided_at) VALUES(UNHEX(?),UNHEX(?),UNHEX(?),UNHEX(?),UNHEX(?),UNHEX(?),UNHEX(?),?,?,UNHEX(?),CURRENT_TIMESTAMP)", $Input.ScopeHex, $Input.TaskHex, $Input.KeyHex, $Input.RequestHex, $Input.ActorHex, $Input.OutcomeHex, $Input.ReviewHex, $Input.StepVersion, $Input.Policy, $Input.ResponseHex)

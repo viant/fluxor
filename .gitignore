@@ -3,7 +3,6 @@
 local_test.go
 bin/
 dist/
-go.sum
 tmp/
 AGENTS.md
 span.txt

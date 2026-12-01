@@ -1,0 +1,205 @@
+init:
+  runDir: $params.runDir
+  project: $params.project
+pipeline:
+  host:
+    action: run
+    request: '@../../common/serve'
+    sharedState: true
+    params:
+      runDir: $runDir
+      definition: ${project}/e2e/regression/common/review.json
+      revision: run-list
+  first:
+    action: http/runner:send
+    requests:
+      - URL: $workflowURL
+        Method: POST
+        Header:
+          Content-Type: [application/json]
+          Accept: [application/json]
+          Authorization: ['Bearer fixture-runs']
+          MCP-Protocol-Version: ['2026-07-28']
+          Mcp-Method: [tools/call]
+          Mcp-Name: [workflow_list_runs]
+        JSONBody:
+          jsonrpc: '2.0'
+          id: first
+          method: tools/call
+          params:
+            name: workflow_list_runs
+            arguments: {pageSize: 1}
+            _meta:
+              io.modelcontextprotocol/protocolVersion: '2026-07-28'
+              io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
+        expect:
+          Code: 200
+          JSONBody:
+            id: first
+            result:
+              structuredContent:
+                "@length@runs": 1
+                runs:
+                  - {id: run-b, status: completed}
+  cursor:
+    action: nop
+    init:
+      page: $AsMap($first.Responses[0].Body)
+      after: $page.result.structuredContent.nextCursor
+  next:
+    action: http/runner:send
+    requests:
+      - URL: $workflowURL
+        Method: POST
+        Header:
+          Content-Type: [application/json]
+          Accept: [application/json]
+          Authorization: ['Bearer fixture-runs']
+          MCP-Protocol-Version: ['2026-07-28']
+          Mcp-Method: [tools/call]
+          Mcp-Name: [workflow_list_runs]
+        JSONBody:
+          jsonrpc: '2.0'
+          id: next
+          method: tools/call
+          params:
+            name: workflow_list_runs
+            arguments: {pageSize: 2, cursor: '$after'}
+            _meta:
+              io.modelcontextprotocol/protocolVersion: '2026-07-28'
+              io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
+        expect:
+          Code: 200
+          JSONBody:
+            id: next
+            result:
+              structuredContent:
+                "@length@runs": 2
+                runs:
+                  - {id: run-d, status: completed}
+                  - {id: run-e, status: waiting}
+  filtered:
+    action: http/runner:send
+    requests:
+      - URL: $workflowURL
+        Method: POST
+        Header:
+          Content-Type: [application/json]
+          Accept: [application/json]
+          Authorization: ['Bearer fixture-runs']
+          MCP-Protocol-Version: ['2026-07-28']
+          Mcp-Method: [tools/call]
+          Mcp-Name: [workflow_list_runs]
+        JSONBody:
+          jsonrpc: '2.0'
+          id: filtered
+          method: tools/call
+          params:
+            name: workflow_list_runs
+            arguments: {status: completed, uri: 'workflow://example/review'}
+            _meta:
+              io.modelcontextprotocol/protocolVersion: '2026-07-28'
+              io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
+        expect:
+          Code: 200
+          JSONBody:
+            id: filtered
+            result:
+              structuredContent:
+                "@length@runs": 2
+                runs:
+                  - {id: run-b, status: completed}
+                  - {id: run-d, status: completed}
+  foreignCursor:
+    action: http/runner:send
+    requests:
+      - URL: $workflowURL
+        Method: POST
+        Header:
+          Content-Type: [application/json]
+          Accept: [application/json]
+          Authorization: ['Bearer fixture-account-b']
+          MCP-Protocol-Version: ['2026-07-28']
+          Mcp-Method: [tools/call]
+          Mcp-Name: [workflow_list_runs]
+        JSONBody:
+          jsonrpc: '2.0'
+          id: foreignCursor
+          method: tools/call
+          params:
+            name: workflow_list_runs
+            arguments: {pageSize: 1, cursor: '$after'}
+            _meta:
+              io.modelcontextprotocol/protocolVersion: '2026-07-28'
+              io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
+        expect:
+          Code: 200
+          JSONBody:
+            id: foreignCursor
+            error: {code: -32602}
+  changedFilter:
+    action: http/runner:send
+    requests:
+      - URL: $workflowURL
+        Method: POST
+        Header:
+          Content-Type: [application/json]
+          Accept: [application/json]
+          Authorization: ['Bearer fixture-runs']
+          MCP-Protocol-Version: ['2026-07-28']
+          Mcp-Method: [tools/call]
+          Mcp-Name: [workflow_list_runs]
+        JSONBody:
+          jsonrpc: '2.0'
+          id: changedFilter
+          method: tools/call
+          params:
+            name: workflow_list_runs
+            arguments: {status: completed, cursor: '$after'}
+            _meta:
+              io.modelcontextprotocol/protocolVersion: '2026-07-28'
+              io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
+        expect:
+          Code: 200
+          JSONBody:
+            id: changedFilter
+            error: {code: -32602}
+  otherAccount:
+    action: http/runner:send
+    requests:
+      - URL: $workflowURL
+        Method: POST
+        Header:
+          Content-Type: [application/json]
+          Accept: [application/json]
+          Authorization: ['Bearer fixture-account-b']
+          MCP-Protocol-Version: ['2026-07-28']
+          Mcp-Method: [tools/call]
+          Mcp-Name: [workflow_list_runs]
+        JSONBody:
+          jsonrpc: '2.0'
+          id: otherAccount
+          method: tools/call
+          params:
+            name: workflow_list_runs
+            arguments: {uri: 'workflow://example/review'}
+            _meta:
+              io.modelcontextprotocol/protocolVersion: '2026-07-28'
+              io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
+        expect:
+          Code: 200
+          JSONBody:
+            id: otherAccount
+            result:
+              structuredContent:
+                "@length@runs": 0
+  persisted:
+    action: dsunit:query
+    datastore: fluxor
+    SQL: |
+      SELECT policy_ref, COUNT(*) AS total FROM workflow_run
+      WHERE scope_id=(SELECT scope_id FROM workflow_scope WHERE HEX(account_id)=HEX('account-runs'))
+      GROUP BY policy_ref ORDER BY policy_ref
+    expect:
+      - {policy_ref: private-team, total: 2}
+      - {policy_ref: review-team, total: 3}

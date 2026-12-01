@@ -1,0 +1,109 @@
+init:
+  defaultDriver: mysql
+  driver: 'defined $params.driver ? ${params.driver} : $defaultDriver'
+  project: $WorkingDirectory(..)
+pipeline:
+  allocate:
+    action: exec:run
+    directory: $project
+    strictCompletion: true
+    checkError: true
+    commands:
+      - python3 -c 'import pathlib, uuid; print(pathlib.Path.cwd() / ".cache/e2e" / uuid.uuid4().hex)'
+    extract:
+      - key: directory
+        regExpr: '(/[^\r\n]+/\.cache/e2e/[0-9a-f]{32})'
+        required: true
+      - key: instance
+        regExpr: '([0-9a-f]{32})'
+        required: true
+    post:
+      runDir: $Data.directory
+      mysqlID: fluxor-e2e-${Data.instance}
+  build:
+    action: exec:run
+    directory: $project
+    strictCompletion: true
+    checkError: true
+    timeoutMs: 300000
+    commands:
+      - mkdir -p "${project}/.cache/e2e" && mkdir -m 700 "${runDir}"
+      - GOWORK=off go build -o "${runDir}/host" ./e2e/host
+  mysql:
+    when: $driver == 'mysql'
+    action: run
+    request: '@database/mysql'
+    sharedState: true
+    failOnAssertion: true
+  sqlite:
+    when: $driver == 'sqlite'
+    action: dsunit:register
+    datastore: fluxor
+    config:
+      driver: sqlite
+      dsn: ${runDir}/workflow.db?_foreign_keys=on
+  database:
+    action: dsunit:script
+    datastore: fluxor
+    scripts:
+      - URL: ${project}/schema/workflow.sql
+  sqliteInventory:
+    when: $driver == 'sqlite'
+    action: dsunit:query
+    datastore: fluxor
+    SQL: SELECT name AS table_name FROM sqlite_master WHERE type='table' AND name NOT GLOB 'sqlite_*' ORDER BY name
+    expect: $LoadJSON('${project}/e2e/database/tables.json')
+  mysqlInventory:
+    when: $driver == 'mysql'
+    action: dsunit:query
+    datastore: fluxor
+    SQL: SELECT table_name AS table_name FROM information_schema.tables WHERE table_schema=DATABASE() AND table_type='BASE TABLE' ORDER BY table_name
+    expect: $LoadJSON('${project}/e2e/database/tables.json')
+  sqliteConstraints:
+    when: $driver == 'sqlite'
+    action: dsunit:query
+    datastore: fluxor
+    SQL: |
+      SELECT COUNT(*) AS tables_with_checks FROM sqlite_master
+      WHERE type='table' AND INSTR(REPLACE(REPLACE(REPLACE(REPLACE(
+        UPPER(sql), ' ', ''), CHAR(9), ''), CHAR(10), ''), CHAR(13), ''), 'CHECK(') > 0
+    expect:
+      - {tables_with_checks: 0}
+  mysqlConstraints:
+    when: $driver == 'mysql'
+    action: dsunit:query
+    datastore: fluxor
+    SQL: |
+      SELECT COUNT(*) AS check_count FROM information_schema.table_constraints
+      WHERE constraint_schema=DATABASE() AND constraint_type='CHECK'
+    expect:
+      - {check_count: 0}
+  hydrate:
+    action: dsunit:prepare
+    datastore: fluxor
+    data: $AsTableRecords('data.fluxor_dbsetup/fluxor')
+  test:
+    tag: $pathMatch
+    data:
+      '[]fluxor_dbsetup': '@dbsetup/fluxor'
+    subPath: regression/cases/${index}_*
+    template:
+      case:
+        action: run
+        request: '@test'
+        failOnAssertion: true
+        params:
+          project: $project
+          runDir: $runDir
+  defer:
+    host:
+      action: process:stop
+      input: ${runDir}/host
+      signal: TERM
+    mysql:
+      when: $driver == 'mysql'
+      action: exec:run
+      strictCompletion: true
+      checkError: true
+      commands:
+        - docker rm -fv "${mysqlID}"

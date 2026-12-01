@@ -1,0 +1,103 @@
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"path/filepath"
+
+	"github.com/viant/fluxor/workflow"
+)
+
+// The external executor fixture keeps its own journal across worker processes.
+type workerHost struct {
+	mailboxHost
+	dir              string
+	loseAgentReceipt bool
+}
+
+func fixtureExecutor(performer *workflow.Performer) (workflow.ExecutorPin, error) {
+	if performer.Ref != "agent://fixture/reviewer" {
+		return workflow.ExecutorPin{}, errors.New("agent unavailable")
+	}
+	pin := workflow.ExecutorPin{AgentURI: performer.Ref, AgentRevision: "agent-7"}
+	if performer.Playbook != "" {
+		if performer.Playbook != "playbook://fixture/review" {
+			return workflow.ExecutorPin{}, errors.New("playbook unavailable")
+		}
+		hash := sha256.Sum256([]byte("Review the submitted subject."))
+		pin.PlaybookURI, pin.PlaybookRevision, pin.PlaybookHash = performer.Playbook, "playbook-3", hex.EncodeToString(hash[:])
+	}
+	return pin, nil
+}
+
+func (h workerHost) journal(ctx context.Context, req workflow.AgentExecution) (*sql.DB, error) {
+	if req.Principal.Scope != (workflow.Scope{Issuer: "fixture", Tenant: "tenant", Account: "account-b", Workspace: "workspace"}) || req.Principal.Subject != "reviewer" || req.RunPolicy != "review-team" || req.StepPolicy != "review-team" {
+		return nil, errors.New("agent unavailable")
+	}
+	pin, err := fixtureExecutor(&workflow.Performer{Ref: req.Executor.AgentURI, Playbook: req.Executor.PlaybookURI})
+	if err != nil || pin != req.Executor {
+		return nil, errors.New("executor revision unavailable")
+	}
+	db, err := sql.Open("sqlite3", filepath.Join(h.dir, "agent.db")+"?_busy_timeout=5000")
+	if err != nil {
+		return nil, err
+	}
+	_, err = db.ExecContext(ctx, "CREATE TABLE IF NOT EXISTS execution(dispatch TEXT PRIMARY KEY,request TEXT NOT NULL,sends INTEGER NOT NULL,finished INTEGER NOT NULL DEFAULT 0)")
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	return db, nil
+}
+func (h workerHost) LookupAgent(ctx context.Context, req workflow.AgentExecution) (*workflow.AgentResult, error) {
+	db, err := h.journal(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+	var pinned string
+	var finished int
+	err = db.QueryRowContext(ctx, "SELECT request,finished FROM execution WHERE dispatch=?", req.DispatchID).Scan(&pinned, &finished)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	raw, err := json.Marshal(req.AgentRequest)
+	if err != nil {
+		return nil, err
+	}
+	if pinned != string(raw) {
+		return nil, errors.New("agent request conflict")
+	}
+	result := &workflow.AgentResult{Status: "running", RunID: "run-" + req.DispatchID, TurnID: "turn-" + req.DispatchID}
+	if finished != 0 {
+		result.Status, result.Outcome = "completed", "ready"
+		result.Outputs = map[string]json.RawMessage{"summary": req.Inputs["subject"]}
+	}
+	return result, nil
+}
+func (h workerHost) EnsureAgent(ctx context.Context, req workflow.AgentExecution) (*workflow.AgentResult, error) {
+	db, err := h.journal(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+	raw, err := json.Marshal(req.AgentRequest)
+	if err != nil {
+		return nil, err
+	}
+	_, err = db.ExecContext(ctx, "INSERT INTO execution(dispatch,request,sends) VALUES(?,?,1) ON CONFLICT(dispatch) DO UPDATE SET sends=sends+1 WHERE request=excluded.request", req.DispatchID, string(raw))
+	if err != nil {
+		return nil, err
+	}
+	if h.loseAgentReceipt {
+		return nil, errors.New("simulated lost agent receipt")
+	}
+	return h.LookupAgent(ctx, req)
+}

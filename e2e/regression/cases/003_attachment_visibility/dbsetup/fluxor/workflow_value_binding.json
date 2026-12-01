@@ -1,0 +1,32 @@
+[
+  {
+    "scope_id": "$Base64Decode('W2eKFp1TeMutuNqRS4OCGn19SFRw+qXASXQPYs1RuzY=')",
+    "run_id": "$Base64Decode('YXR0YWNobWVudC1yZXZpZXc=')",
+    "visit_id": "$Base64Decode('cmV2aWV3LXZpc2l0')",
+    "binding_id": "$Base64Decode('cmV2aWV3LWlucHV0LTA=')",
+    "port_kind": "input",
+    "port_name": "attachments",
+    "ordinal_no": 0,
+    "value_id": "$Base64Decode('YXR0YWNobWVudC0w')"
+  },
+  {
+    "scope_id": "$Base64Decode('W2eKFp1TeMutuNqRS4OCGn19SFRw+qXASXQPYs1RuzY=')",
+    "run_id": "$Base64Decode('YXR0YWNobWVudC1yZXZpZXc=')",
+    "visit_id": "$Base64Decode('cmV2aWV3LXZpc2l0')",
+    "binding_id": "$Base64Decode('cmV2aWV3LWlucHV0LTE=')",
+    "port_kind": "input",
+    "port_name": "attachments",
+    "ordinal_no": 1,
+    "value_id": "$Base64Decode('YXR0YWNobWVudC0x')"
+  },
+  {
+    "scope_id": "$Base64Decode('W2eKFp1TeMutuNqRS4OCGn19SFRw+qXASXQPYs1RuzY=')",
+    "run_id": "$Base64Decode('YXR0YWNobWVudC1yZXZpZXc=')",
+    "visit_id": "$Base64Decode('cmV2aWV3LXZpc2l0')",
+    "binding_id": "$Base64Decode('cmV2aWV3LWlucHV0LTI=')",
+    "port_kind": "input",
+    "port_name": "attachments",
+    "ordinal_no": 2,
+    "value_id": "$Base64Decode('YXR0YWNobWVudC0y')"
+  }
+]

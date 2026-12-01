@@ -1,0 +1,99 @@
+[
+  {
+    "scope_id": "$Base64Decode('kqPzbwg/mkTXbCT/1m5dfDq/JqOxqeuUp8VQaeJbn4Q=')",
+    "run_id": "$Base64Decode('aW5ib3gtcnVu')",
+    "visit_id": "$Base64Decode('YS1oaWRkZW4tdmlzaXQ=')",
+    "task_id": "$Base64Decode('YS1oaWRkZW4=')",
+    "assignee_kind": "role",
+    "assignee_key": "$Base64Decode('cmV2aWV3ZXJz')",
+    "status": "pending",
+    "review_hash": "$Base64Decode('w+25yjAe64ZsTFw+XLoYPJG7UwBrIeyNr/M9Nwmx4vg=')",
+    "expected_step_version": 1,
+    "opened_at": "2021-01-01 00:00:00"
+  },
+  {
+    "scope_id": "$Base64Decode('kqPzbwg/mkTXbCT/1m5dfDq/JqOxqeuUp8VQaeJbn4Q=')",
+    "run_id": "$Base64Decode('aW5ib3gtcnVu')",
+    "visit_id": "$Base64Decode('Yi1kaXJlY3QtdmlzaXQ=')",
+    "task_id": "$Base64Decode('Yi1kaXJlY3Q=')",
+    "assignee_kind": "user",
+    "assignee_key": "$Base64Decode('cmV2aWV3ZXI=')",
+    "status": "pending",
+    "review_hash": "$Base64Decode('h3vo9GZOleISN/p2zEaflgoIjOGd4/yKkORnvUQenCE=')",
+    "expected_step_version": 1,
+    "opened_at": "2021-01-01 00:00:00"
+  },
+  {
+    "scope_id": "$Base64Decode('kqPzbwg/mkTXbCT/1m5dfDq/JqOxqeuUp8VQaeJbn4Q=')",
+    "run_id": "$Base64Decode('aW5ib3gtcnVu')",
+    "visit_id": "$Base64Decode('Yy1yb2xlLXZpc2l0')",
+    "task_id": "$Base64Decode('Yy1yb2xl')",
+    "assignee_kind": "role",
+    "assignee_key": "$Base64Decode('cmV2aWV3ZXJz')",
+    "status": "pending",
+    "review_hash": "$Base64Decode('ZVHzv5e2OQ+qPmWLWObL+lzqQGu3lQguG29rUprVcm8=')",
+    "expected_step_version": 1,
+    "opened_at": "2021-01-01 00:00:00"
+  },
+  {
+    "scope_id": "$Base64Decode('kqPzbwg/mkTXbCT/1m5dfDq/JqOxqeuUp8VQaeJbn4Q=')",
+    "run_id": "$Base64Decode('aW5ib3gtcnVu')",
+    "visit_id": "$Base64Decode('ZC1ncm91cC12aXNpdA==')",
+    "task_id": "$Base64Decode('ZC1ncm91cA==')",
+    "assignee_kind": "group",
+    "assignee_key": "$Base64Decode('b3BlcmF0aW9ucw==')",
+    "status": "pending",
+    "review_hash": "$Base64Decode('iACfHmAPLbEp3oz2TFp+lzjDvz15cmyiUdrDtBfVOIw=')",
+    "expected_step_version": 1,
+    "opened_at": "2021-01-01 00:00:00"
+  },
+  {
+    "scope_id": "$Base64Decode('kqPzbwg/mkTXbCT/1m5dfDq/JqOxqeuUp8VQaeJbn4Q=')",
+    "run_id": "$Base64Decode('aW5ib3gtcnVu')",
+    "visit_id": "$Base64Decode('ZS1vdGhlci12aXNpdA==')",
+    "task_id": "$Base64Decode('ZS1vdGhlcg==')",
+    "assignee_kind": "user",
+    "assignee_key": "$Base64Decode('YW5vdGhlci11c2Vy')",
+    "status": "pending",
+    "review_hash": "$Base64Decode('r4F4sRvfoSUL0BUwMj7ZkNMZkeJ5/46IJYxSi8eGCFY=')",
+    "expected_step_version": 1,
+    "opened_at": "2021-01-01 00:00:00"
+  },
+  {
+    "scope_id": "$Base64Decode('kqPzbwg/mkTXbCT/1m5dfDq/JqOxqeuUp8VQaeJbn4Q=')",
+    "run_id": "$Base64Decode('aW5ib3gtcnVu')",
+    "visit_id": "$Base64Decode('Zi1jb21wbGV0ZS12aXNpdA==')",
+    "task_id": "$Base64Decode('Zi1jb21wbGV0ZQ==')",
+    "assignee_kind": "user",
+    "assignee_key": "$Base64Decode('cmV2aWV3ZXI=')",
+    "status": "completed",
+    "review_hash": "$Base64Decode('s4JMZBVOKC8mwXjj7EGlzJizf/IxuKg1I6toOgLpTQA=')",
+    "expected_step_version": 1,
+    "opened_at": "2021-01-01 00:00:00"
+  },
+  {
+    "scope_id": "$Base64Decode('kqPzbwg/mkTXbCT/1m5dfDq/JqOxqeuUp8VQaeJbn4Q=')",
+    "run_id": "$Base64Decode('aW5ib3gtcnVu')",
+    "visit_id": "$Base64Decode('Zy1leHBpcmVkLXZpc2l0')",
+    "task_id": "$Base64Decode('Zy1leHBpcmVk')",
+    "assignee_kind": "user",
+    "assignee_key": "$Base64Decode('cmV2aWV3ZXI=')",
+    "status": "pending",
+    "review_hash": "$Base64Decode('Xl2uTcRNyGKRdrDMyNQuCgjnaOcX7Sqb2Xk6KAwcAPc=')",
+    "expected_step_version": 1,
+    "opened_at": "2021-01-01 00:00:00",
+    "expires_at": "2021-01-02 00:00:00"
+  },
+  {
+    "scope_id": "$Base64Decode('kqPzbwg/mkTXbCT/1m5dfDq/JqOxqeuUp8VQaeJbn4Q=')",
+    "run_id": "$Base64Decode('aW5ib3gtcnVu')",
+    "visit_id": "$Base64Decode('aC1jYW5jZWxsZWQtdmlzaXQ=')",
+    "task_id": "$Base64Decode('aC1jYW5jZWxsZWQ=')",
+    "assignee_kind": "role",
+    "assignee_key": "$Base64Decode('cmV2aWV3ZXJz')",
+    "status": "cancelled",
+    "review_hash": "$Base64Decode('lgVJtN1EXUVivbdKqrZGL3w7dyW2EfKi2YKjkW6EdtU=')",
+    "expected_step_version": 1,
+    "opened_at": "2021-01-01 00:00:00"
+  }
+]

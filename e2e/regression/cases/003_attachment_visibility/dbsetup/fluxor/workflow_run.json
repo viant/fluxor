@@ -1,0 +1,21 @@
+[
+  {
+    "scope_id": "$Base64Decode('W2eKFp1TeMutuNqRS4OCGn19SFRw+qXASXQPYs1RuzY=')",
+    "run_id": "$Base64Decode('YXR0YWNobWVudC1yZXZpZXc=')",
+    "started_by": "reviewer",
+    "start_key": "hydrated-review",
+    "start_hash": "$Base64Decode('zO0oxtw/mcI5al6q1zK/aygUIzWJKxzQ5q9s21P1zPo=')",
+    "definition_provider": "fixture",
+    "definition_uri": "workflow://example/document-review",
+    "definition_key": "$Base64Decode('t6PMTL9jJ93FS8LC2HZFFGH/3eGU6D3s3lVbZZNkPQo=')",
+    "definition_revision": "seed-1",
+    "definition_hash": "$Base64Decode('0sLGPZnO+1E9dlxG+OmfEQX9RInN98yxv2O7Y+4gaWk=')",
+    "definition_snapshot_ref": "versions/seed-1",
+    "status": "running",
+    "state_version": 1,
+    "checkpoint_bytes": "$Base64Decode('eyJkZWZpbml0aW9uIjogImV3b2dJQ0p6WTJobGJXRldaWEp6YVc5dUlqb2dNU3dLSUNBaWMzUmhjblFpT2lBaWNtVjJhV1YzSWl3S0lDQWlkR0Z6YTNNaU9pQjdDaUFnSUNBaWNtVjJhV1YzTFdSdlkzVnRaVzUwSWpvZ2V5QWlhMmx1WkNJNklDSm9kVzFoYmlJc0lDSnZkWFJqYjIxbGN5STZJRnNpWVhCd2NtOTJaU0lzSUNKeVpXcGxZM1FpWFNCOUxBb2dJQ0FnSW1acGJtbHphQ0k2SUhzZ0ltdHBibVFpT2lBaWRHVnliV2x1WVd3aUlIMEtJQ0I5TEFvZ0lDSnpkR1Z3Y3lJNklIc0tJQ0FnSUNKeVpYWnBaWGNpT2lCN0NpQWdJQ0FnSUNKMFlYTnJJam9nSW5KbGRtbGxkeTFrYjJOMWJXVnVkQ0lzQ2lBZ0lDQWdJQ0p3WlhKbWIzSnRaWElpT2lCN0lDSnJhVzVrSWpvZ0luSnZiR1VpTENBaWNtVm1Jam9nSW5KbGRtbGxkMlZ5Y3lJZ2ZTd0tJQ0FnSUNBZ0luUnlZVzV6YVhScGIyNXpJam9nZXdvZ0lDQWdJQ0FnSUNKaGNIQnliM1psSWpvZ2V5QWlkRzhpT2lBaVlXTmpaWEIwWldRaUxDQWlZblZ6YVc1bGMzTlRkR0YwWlNJNklDSmhZMk5sY0hSbFpDSWdmU3dLSUNBZ0lDQWdJQ0FpY21WcVpXTjBJam9nZXlBaWRHOGlPaUFpY21WcVpXTjBaV1FpTENBaVluVnphVzVsYzNOVGRHRjBaU0k2SUNKeVpXcGxZM1JsWkNJZ2ZRb2dJQ0FnSUNCOUNpQWdJQ0I5TEFvZ0lDQWdJbUZqWTJWd2RHVmtJam9nZXlBaWRHRnpheUk2SUNKbWFXNXBjMmdpSUgwc0NpQWdJQ0FpY21WcVpXTjBaV1FpT2lCN0lDSjBZWE5ySWpvZ0ltWnBibWx6YUNJZ2ZRb2dJSDBLZlFvPSJ9')",
+    "policy_ref": "review-team",
+    "created_at": "2020-01-01 00:00:00",
+    "updated_at": "2020-01-01 00:00:00"
+  }
+]

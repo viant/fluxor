@@ -1,0 +1,1 @@
+$dml.Execute("UPDATE workflow_run SET status=?,state_version=state_version+1,updated_at=CURRENT_TIMESTAMP,ended_at=CASE WHEN ?='completed' THEN CURRENT_TIMESTAMP ELSE NULL END WHERE scope_id=UNHEX(?) AND run_id=UNHEX(?) AND status='running' AND state_version=?", $Input.RunStatus, $Input.RunStatus, $Input.ScopeHex, $Input.RunHex, $Input.RunVersion)

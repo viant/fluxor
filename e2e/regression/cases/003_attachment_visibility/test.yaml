@@ -1,0 +1,97 @@
+init:
+  runDir: $params.runDir
+  project: $params.project
+pipeline:
+  host:
+    action: run
+    request: '@../../common/serve'
+    sharedState: true
+    params:
+      runDir: $runDir
+      definition: ${project}/e2e/regression/common/review.json
+      revision: files
+  readHydratedRun:
+    action: http/runner:send
+    requests:
+      - URL: $workflowURL
+        Method: POST
+        Header:
+          Content-Type: [application/json]
+          Accept: [application/json]
+          Authorization: ['Bearer fixture-files']
+          MCP-Protocol-Version: ['2026-07-28']
+          Mcp-Method: [tools/call]
+          Mcp-Name: [workflow_get_run]
+        JSONBody:
+          jsonrpc: '2.0'
+          id: readHydratedRun
+          method: tools/call
+          params:
+            name: workflow_get_run
+            arguments: {id: 'attachment-review'}
+            _meta:
+              io.modelcontextprotocol/protocolVersion: '2026-07-28'
+              io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
+        expect:
+          Code: 200
+          JSONBody:
+            jsonrpc: '2.0'
+            id: readHydratedRun
+            result:
+              structuredContent:
+                id: attachment-review
+                revision: seed-1
+                version: 1
+                "@length@references": 3
+                references:
+                  - {kind: attachment, visibility: public, target: 'file://fixture/review.pdf', port: attachments, ordinal: 0, revision: '1'}
+                  - {kind: attachment, visibility: private, target: 'file://fixture/review.xlsx', port: attachments, ordinal: 1, revision: '1'}
+                  - {kind: attachment, visibility: public, target: 'file://fixture/review.png', port: attachments, ordinal: 2, revision: '1'}
+  observerRead:
+    action: http/runner:send
+    requests:
+      - URL: $workflowURL
+        Method: POST
+        Header:
+          Content-Type: [application/json]
+          Accept: [application/json]
+          Authorization: ['Bearer fixture-files-observer']
+          MCP-Protocol-Version: ['2026-07-28']
+          Mcp-Method: [tools/call]
+          Mcp-Name: [workflow_get_run]
+        JSONBody:
+          jsonrpc: '2.0'
+          id: observerRead
+          method: tools/call
+          params:
+            name: workflow_get_run
+            arguments: {id: 'attachment-review'}
+            _meta:
+              io.modelcontextprotocol/protocolVersion: '2026-07-28'
+              io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
+        expect:
+          Code: 200
+          JSONBody:
+            jsonrpc: '2.0'
+            id: observerRead
+            result:
+              structuredContent:
+                id: attachment-review
+                revision: seed-1
+                version: 1
+                "@length@references": 1
+                references:
+                  - {kind: attachment, visibility: public, target: 'file://fixture/review.pdf', port: attachments, ordinal: 0, revision: '1'}
+  attachmentBindings:
+    action: dsunit:query
+    datastore: fluxor
+    SQL: |
+      SELECT b.ordinal_no AS position_no, v.target_ref, CAST(v.target_revision AS CHAR) AS revision
+      FROM workflow_value_binding b JOIN workflow_value v
+        ON v.scope_id=b.scope_id AND v.run_id=b.run_id AND v.value_id=b.value_id
+      WHERE HEX(b.run_id)=HEX('attachment-review') AND HEX(b.visit_id)=HEX('review-visit')
+      ORDER BY b.ordinal_no
+    expect:
+      - {position_no: 0, target_ref: 'file://fixture/review.pdf', revision: '1'}
+      - {position_no: 1, target_ref: 'file://fixture/review.xlsx', revision: '1'}
+      - {position_no: 2, target_ref: 'file://fixture/review.png', revision: '1'}

@@ -1,0 +1,14 @@
+[
+  {
+    "scope_id": "$Base64Decode('W2eKFp1TeMutuNqRS4OCGn19SFRw+qXASXQPYs1RuzY=')",
+    "run_id": "$Base64Decode('YXR0YWNobWVudC1yZXZpZXc=')",
+    "visit_id": "$Base64Decode('cmV2aWV3LXZpc2l0')",
+    "node_id": "review",
+    "visit_no": 1,
+    "status": "ready",
+    "step_version": 1,
+    "owner_subject": "reviewer",
+    "policy_ref": "review-team",
+    "created_at": "2020-01-01 00:00:00"
+  }
+]

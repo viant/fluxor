@@ -1,0 +1,16 @@
+#package('internal/workflow/messagefiles')
+#setting($_ = $input_type('MessagefilesInput'))
+#setting($_ = $output_type('MessagefilesOutput'))
+#setting($_ = $case_format('lc'))
+#setting($_ = $route('/internal/workflow/messagefiles','GET'))
+#setting($_ = $internal(true))
+#setting($_ = $connector('workflow'))
+
+#define($_ = $ScopeID<[]byte>(query/scopeID).Required())
+#define($_ = $RunID<[]byte>(query/runID).Required())
+#define($_ = $NodeHex<string>(query/nodeHex).Required())
+#define($_ = $Port<[]byte>(query/port).Required())
+#define($_ = $Files<[]*File>(output/view))
+
+SELECT a.*, type(a,'File'), CAST(a.binding_id AS []byte), CAST(a.value_id AS []byte)
+FROM (${embed:sql/files.sql}) a

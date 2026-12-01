@@ -1,0 +1,171 @@
+init:
+  runDir: $params.runDir
+  project: $params.project
+pipeline:
+  host:
+    action: run
+    request: '@../../common/serve'
+    sharedState: true
+    params:
+      runDir: $runDir
+      definition: ${project}/e2e/regression/cases/010_agent_recovery/definition.json
+      revision: agent
+  start:
+    action: http/runner:send
+    requests:
+      - URL: $workflowURL
+        Method: POST
+        Header:
+          Content-Type: [application/json]
+          Accept: [application/json]
+          Authorization: ['Bearer fixture-account-b']
+          MCP-Protocol-Version: ['2026-07-28']
+          Mcp-Method: [tools/call]
+          Mcp-Name: [workflow_start]
+        JSONBody:
+          jsonrpc: '2.0'
+          id: start
+          method: tools/call
+          params:
+            name: workflow_start
+            arguments:
+              uri: 'workflow://example/document-review'
+              key: run-agent
+              inputs: {title: Travel review, unbound: hidden}
+            _meta:
+              io.modelcontextprotocol/protocolVersion: '2026-07-28'
+              io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
+        expect:
+          Code: 200
+          JSONBody:
+            id: start
+            result:
+              structuredContent:
+                status: running
+                version: 1
+  admitted:
+    action: nop
+    init:
+      response: $AsMap($start.Responses[0].Body)
+      runID: $response.result.structuredContent.id
+  notification:
+    action: dsunit:query
+    datastore: fluxor
+    SQL: |
+      SELECT HEX(scope_id) AS scopeHex, HEX(dispatch_id) AS dispatchHex, status
+      FROM workflow_dispatch WHERE HEX(run_id)=HEX('${runID}')
+    expect:
+      - {status: ready}
+    post:
+      scopeHex: ${Records[0].scopeHex}
+      dispatchHex: ${Records[0].dispatchHex}
+  work:
+    action: exec:run
+    strictCompletion: true
+    checkError: true
+    commands:
+      - 'test "$("${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${dispatchHex}" -enter)" = true'
+      - 'test "$("${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${dispatchHex}" -enter)" = false'
+  queued:
+    action: dsunit:query
+    datastore: fluxor
+    SQL: |
+      SELECT HEX(d.dispatch_id) AS effectHex,a.status AS attempt,d.status AS dispatch,s.executor_agent_uri,s.playbook_uri,
+        LENGTH(s.playbook_hash) AS hash_size FROM workflow_dispatch d
+      JOIN workflow_step_run s ON s.scope_id=d.scope_id AND s.run_id=d.run_id AND s.visit_id=d.visit_id
+      JOIN workflow_attempt a ON a.scope_id=d.scope_id AND a.run_id=d.run_id AND a.visit_id=d.visit_id AND a.attempt_no=d.attempt_no
+      WHERE d.scope_id=X'${scopeHex}' AND HEX(d.run_id)=HEX('${runID}') AND d.dispatch_kind='agent'
+    expect:
+      - {attempt: queued, dispatch: ready, executor_agent_uri: 'agent://fixture/reviewer', playbook_uri: 'playbook://fixture/review', hash_size: 32}
+    post:
+      effectHex: ${Records[0].effectHex}
+  interrupted:
+    action: exec:run
+    strictCompletion: true
+    checkError: true
+    commands:
+      - >-
+        if "${runDir}/host" -dir "${runDir}" -claim 2s -scope "${scopeHex}" -dispatch "${effectHex}"
+        -enter -lose-agent-receipt >"${runDir}/agent-interrupted.log" 2>&1; then exit 1; fi
+      - grep -Fq 'simulated lost agent receipt' "${runDir}/agent-interrupted.log"
+      - sleep 2
+      - 'test "$("${runDir}/host" -dir "${runDir}" -claim 2s -scope "${scopeHex}" -dispatch "${effectHex}" -enter)" = true'
+  polling:
+    action: dsunit:query
+    datastore: fluxor
+    SQL: |
+      SELECT d.status AS dispatch, d.claim_version, a.status AS attempt,
+         CASE WHEN d.lease_token IS NULL AND d.lease_until IS NULL THEN 1 ELSE 0 END AS released,
+         CASE WHEN LENGTH(a.agent_run_id)>0 AND LENGTH(a.turn_id)>0 THEN 1 ELSE 0 END AS identified
+      FROM workflow_dispatch d JOIN workflow_attempt a ON a.scope_id=d.scope_id AND a.run_id=d.run_id AND a.visit_id=d.visit_id AND a.attempt_no=d.attempt_no
+      WHERE d.scope_id=X'${scopeHex}' AND d.dispatch_id=X'${effectHex}'
+    expect:
+      - {dispatch: ready, claim_version: 2, attempt: running, released: 1, identified: 1}
+  completeRemote:
+    action: exec:run
+    strictCompletion: true
+    checkError: true
+    commands:
+      - >-
+        python3 "${project}/e2e/regression/cases/010_agent_recovery/finish_agent.py" "${runDir}/agent.db" "${effectHex}"
+      - sleep 2
+      - 'test "$("${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${effectHex}" -enter)" = true'
+      - 'test "$("${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${effectHex}" -enter)" = false'
+  outputs:
+    action: dsunit:query
+    datastore: fluxor
+    SQL: |
+      SELECT d.status AS dispatch,d.claim_version,a.status AS attempt,
+        HEX(b.port_name) AS port,HEX(v.payload_bytes) AS value_hex,v.value_kind,v.visibility,
+        CASE WHEN a.finished_at IS NOT NULL AND HEX(a.agent_run_id)=HEX(d.receipt_ref) THEN 1 ELSE 0 END AS receipted
+      FROM workflow_dispatch d JOIN workflow_attempt a ON a.scope_id=d.scope_id AND a.run_id=d.run_id AND a.visit_id=d.visit_id AND a.attempt_no=d.attempt_no
+      JOIN workflow_value_binding b ON b.scope_id=d.scope_id AND b.run_id=d.run_id AND b.visit_id=d.visit_id
+      JOIN workflow_value v ON v.scope_id=b.scope_id AND v.run_id=b.run_id AND v.value_id=b.value_id
+      WHERE d.scope_id=X'${scopeHex}' AND d.dispatch_id=X'${effectHex}'
+    expect:
+      - {dispatch: delivered, claim_version: 3, attempt: completed, port: '73756D6D617279', value_hex: '2254726176656C2072657669657722', value_kind: json, visibility: private, receipted: 1}
+  successor:
+    action: dsunit:query
+    datastore: fluxor
+    SQL: SELECT HEX(d.dispatch_id) AS nextHex,d.status FROM workflow_dispatch d WHERE d.scope_id=X'${scopeHex}' AND HEX(d.run_id)=HEX('${runID}') AND d.status='ready'
+    expect:
+      - {status: ready}
+    post:
+      nextHex: ${Records[0].nextHex}
+  finish:
+    action: exec:run
+    strictCompletion: true
+    checkError: true
+    commands:
+      - 'test "$("${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${nextHex}" -enter)" = true'
+  completed:
+    action: http/runner:send
+    requests:
+      - URL: $workflowURL
+        Method: POST
+        Header:
+          Content-Type: [application/json]
+          Accept: [application/json]
+          Authorization: ['Bearer fixture-account-b']
+          MCP-Protocol-Version: ['2026-07-28']
+          Mcp-Method: [tools/call]
+          Mcp-Name: [workflow_get_run]
+        JSONBody:
+          jsonrpc: '2.0'
+          id: completed
+          method: tools/call
+          params:
+            name: workflow_get_run
+            arguments: {id: '$runID'}
+            _meta:
+              io.modelcontextprotocol/protocolVersion: '2026-07-28'
+              io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
+        expect:
+          Code: 200
+          JSONBody:
+            id: completed
+            result:
+              structuredContent:
+                status: completed
+                version: 4
+                businessState: prepared

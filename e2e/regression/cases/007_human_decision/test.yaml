@@ -1,0 +1,519 @@
+init:
+  runDir: $params.runDir
+  project: $params.project
+pipeline:
+  host:
+    action: run
+    request: '@../../common/serve'
+    sharedState: true
+    params:
+      runDir: $runDir
+      definition: ${project}/e2e/regression/common/review.json
+      revision: review-1
+  start:
+    action: http/runner:send
+    requests:
+      - URL: $workflowURL
+        Method: POST
+        Header:
+          Content-Type: [application/json]
+          Accept: [application/json]
+          Authorization: ['Bearer fixture-decisions-human']
+          MCP-Protocol-Version: ['2026-07-28']
+          Mcp-Method: [tools/call]
+          Mcp-Name: [workflow_start]
+        JSONBody:
+          jsonrpc: '2.0'
+          id: start
+          method: tools/call
+          params:
+            name: workflow_start
+            arguments: {uri: 'workflow://example/document-review', key: decide-human-task}
+            _meta:
+              io.modelcontextprotocol/protocolVersion: '2026-07-28'
+              io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
+        expect:
+          Code: 200
+          JSONBody:
+            id: start
+            result:
+              structuredContent:
+                status: running
+                version: 1
+  admitted:
+    action: nop
+    init:
+      response: $AsMap($start.Responses[0].Body)
+      runID: $response.result.structuredContent.id
+  notification:
+    action: dsunit:query
+    datastore: fluxor
+    SQL: |
+      SELECT HEX(scope_id) AS scopeHex, HEX(dispatch_id) AS dispatchHex, status
+      FROM workflow_dispatch WHERE HEX(run_id)=HEX('${runID}')
+    expect:
+      - {status: ready}
+    post:
+      scopeHex: ${Records[0].scopeHex}
+      dispatchHex: ${Records[0].dispatchHex}
+  work:
+    action: exec:run
+    strictCompletion: true
+    checkError: true
+    commands:
+      - 'test "$("${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${dispatchHex}" -enter)" = true'
+      - 'test "$("${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${dispatchHex}" -enter)" = false'
+  inbox:
+    action: http/runner:send
+    requests:
+      - URL: $workflowURL
+        Method: POST
+        Header:
+          Content-Type: [application/json]
+          Accept: [application/json]
+          Authorization: ['Bearer fixture-decisions-human']
+          MCP-Protocol-Version: ['2026-07-28']
+          Mcp-Method: [tools/call]
+          Mcp-Name: [workflow_list_assignments]
+        JSONBody:
+          jsonrpc: '2.0'
+          id: inbox
+          method: tools/call
+          params:
+            name: workflow_list_assignments
+            arguments: {status: active}
+            _meta:
+              io.modelcontextprotocol/protocolVersion: '2026-07-28'
+              io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
+        expect:
+          Code: 200
+          JSONBody:
+            id: inbox
+            result:
+              structuredContent:
+                "@length@tasks": 1
+                tasks:
+                  - {runId: '$runID', step: review, status: active, stepVersion: 2}
+  capture:
+    action: nop
+    init:
+      response: $AsMap($inbox.Responses[0].Body)
+      task: $response.result.structuredContent.tasks[0]
+      taskID: $task.id
+      reviewHash: $task.reviewHash
+  restart:
+    action: process:stop
+    signal: KILL
+    input: ${runDir}/host
+  replacement:
+    action: run
+    request: '@../../common/serve'
+    sharedState: true
+    params:
+      runDir: $runDir
+      definition: ${project}/e2e/regression/cases/007_human_decision/replacement.json
+      revision: review-2
+  details:
+    action: http/runner:send
+    requests:
+      - URL: $workflowURL
+        Method: POST
+        Header:
+          Content-Type: [application/json]
+          Accept: [application/json]
+          Authorization: ['Bearer fixture-decisions-agent']
+          MCP-Protocol-Version: ['2026-07-28']
+          Mcp-Method: [tools/call]
+          Mcp-Name: [workflow_get_assignment]
+        JSONBody:
+          jsonrpc: '2.0'
+          id: details
+          method: tools/call
+          params:
+            name: workflow_get_assignment
+            arguments: {id: '$taskID'}
+            _meta:
+              io.modelcontextprotocol/protocolVersion: '2026-07-28'
+              io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
+        expect:
+          Code: 200
+          JSONBody:
+            id: details
+            result:
+              structuredContent:
+                {id: '$taskID', step: review, status: active, stepVersion: 2, reviewHash: '$reviewHash', outcomes: [approve, reject]}
+  hiddenDetails:
+    action: http/runner:send
+    requests:
+      - URL: $workflowURL
+        Method: POST
+        Header:
+          Content-Type: [application/json]
+          Accept: [application/json]
+          Authorization: ['Bearer fixture-decisions-observer']
+          MCP-Protocol-Version: ['2026-07-28']
+          Mcp-Method: [tools/call]
+          Mcp-Name: [workflow_get_assignment]
+        JSONBody:
+          jsonrpc: '2.0'
+          id: hiddenDetails
+          method: tools/call
+          params:
+            name: workflow_get_assignment
+            arguments: {id: '$taskID'}
+            _meta:
+              io.modelcontextprotocol/protocolVersion: '2026-07-28'
+              io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
+        expect:
+          Code: 200
+          JSONBody:
+            id: hiddenDetails
+            error: {code: -32003}
+  delegated:
+    action: http/runner:send
+    requests:
+      - URL: $workflowURL
+        Method: POST
+        Header:
+          Content-Type: [application/json]
+          Accept: [application/json]
+          Authorization: ['Bearer fixture-decisions-agent']
+          MCP-Protocol-Version: ['2026-07-28']
+          Mcp-Method: [tools/call]
+          Mcp-Name: [workflow_respond]
+        JSONBody:
+          jsonrpc: '2.0'
+          id: delegated
+          method: tools/call
+          params:
+            name: workflow_respond
+            arguments: {taskId: '$taskID', key: respond-review, outcome: approve, expectedStepVersion: 2, reviewHash: '$reviewHash', note: 'Reviewed original document', attachments: [{port: review, target: 'file://fixture/review.pdf', visibility: public}, {port: review, target: 'file://fixture/review.xlsx'}]}
+            _meta:
+              io.modelcontextprotocol/protocolVersion: '2026-07-28'
+              io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
+        expect:
+          Code: 200
+          JSONBody:
+            id: delegated
+            error: {code: -32003}
+  stale:
+    action: http/runner:send
+    requests:
+      - URL: $workflowURL
+        Method: POST
+        Header:
+          Content-Type: [application/json]
+          Accept: [application/json]
+          Authorization: ['Bearer fixture-decisions-human']
+          MCP-Protocol-Version: ['2026-07-28']
+          Mcp-Method: [tools/call]
+          Mcp-Name: [workflow_respond]
+        JSONBody:
+          jsonrpc: '2.0'
+          id: stale
+          method: tools/call
+          params:
+            name: workflow_respond
+            arguments: {taskId: '$taskID', key: respond-review, outcome: approve, expectedStepVersion: 1, reviewHash: '$reviewHash', note: 'Reviewed original document', attachments: [{port: review, target: 'file://fixture/review.pdf', visibility: public}, {port: review, target: 'file://fixture/review.xlsx'}]}
+            _meta:
+              io.modelcontextprotocol/protocolVersion: '2026-07-28'
+              io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
+        expect:
+          Code: 200
+          JSONBody:
+            id: stale
+            error: {code: -32009}
+  unknownOutcome:
+    action: http/runner:send
+    requests:
+      - URL: $workflowURL
+        Method: POST
+        Header:
+          Content-Type: [application/json]
+          Accept: [application/json]
+          Authorization: ['Bearer fixture-decisions-human']
+          MCP-Protocol-Version: ['2026-07-28']
+          Mcp-Method: [tools/call]
+          Mcp-Name: [workflow_respond]
+        JSONBody:
+          jsonrpc: '2.0'
+          id: unknownOutcome
+          method: tools/call
+          params:
+            name: workflow_respond
+            arguments: {taskId: '$taskID', key: respond-review, outcome: abandon, expectedStepVersion: 2, reviewHash: '$reviewHash', note: 'Reviewed original document', attachments: [{port: review, target: 'file://fixture/review.pdf', visibility: public}, {port: review, target: 'file://fixture/review.xlsx'}]}
+            _meta:
+              io.modelcontextprotocol/protocolVersion: '2026-07-28'
+              io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
+        expect:
+          Code: 200
+          JSONBody:
+            id: unknownOutcome
+            error: {code: -32602}
+  deniedFile:
+    action: http/runner:send
+    requests:
+      - URL: $workflowURL
+        Method: POST
+        Header:
+          Content-Type: [application/json]
+          Accept: [application/json]
+          Authorization: ['Bearer fixture-decisions-human']
+          MCP-Protocol-Version: ['2026-07-28']
+          Mcp-Method: [tools/call]
+          Mcp-Name: [workflow_respond]
+        JSONBody:
+          jsonrpc: '2.0'
+          id: deniedFile
+          method: tools/call
+          params:
+            name: workflow_respond
+            arguments: {taskId: '$taskID', key: respond-review, outcome: approve, expectedStepVersion: 2, reviewHash: '$reviewHash', note: 'Reviewed original document', attachments: [{port: review, target: 'file://fixture/review.pdf', visibility: public}, {port: review, target: 'file://fixture/unauthorized'}]}
+            _meta:
+              io.modelcontextprotocol/protocolVersion: '2026-07-28'
+              io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
+        expect:
+          Code: 200
+          JSONBody:
+            id: deniedFile
+            error: {code: -32000}
+  decide:
+    action: http/runner:send
+    requests:
+      - URL: $workflowURL
+        Method: POST
+        Header:
+          Content-Type: [application/json]
+          Accept: [application/json]
+          Authorization: ['Bearer fixture-decisions-human']
+          MCP-Protocol-Version: ['2026-07-28']
+          Mcp-Method: [tools/call]
+          Mcp-Name: [workflow_respond]
+        JSONBody:
+          jsonrpc: '2.0'
+          id: decide
+          method: tools/call
+          params:
+            name: workflow_respond
+            arguments: {taskId: '$taskID', key: respond-review, outcome: approve, expectedStepVersion: 2, reviewHash: '$reviewHash', note: 'Reviewed original document', attachments: [{port: review, target: 'file://fixture/review.pdf', visibility: public}, {port: review, target: 'file://fixture/review.xlsx'}]}
+            _meta:
+              io.modelcontextprotocol/protocolVersion: '2026-07-28'
+              io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
+        expect:
+          Code: 200
+          JSONBody:
+            id: decide
+            result:
+              structuredContent:
+                {taskId: '$taskID', runId: '$runID', outcome: approve, reviewedVersion: 2}
+  replay:
+    action: http/runner:send
+    requests:
+      - URL: $workflowURL
+        Method: POST
+        Header:
+          Content-Type: [application/json]
+          Accept: [application/json]
+          Authorization: ['Bearer fixture-decisions-human']
+          MCP-Protocol-Version: ['2026-07-28']
+          Mcp-Method: [tools/call]
+          Mcp-Name: [workflow_respond]
+        JSONBody:
+          jsonrpc: '2.0'
+          id: replay
+          method: tools/call
+          params:
+            name: workflow_respond
+            arguments: {taskId: '$taskID', key: respond-review, outcome: approve, expectedStepVersion: 2, reviewHash: '$reviewHash', note: 'Reviewed original document', attachments: [{port: review, target: 'file://fixture/review.pdf', visibility: public}, {port: review, target: 'file://fixture/review.xlsx'}]}
+            _meta:
+              io.modelcontextprotocol/protocolVersion: '2026-07-28'
+              io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
+        expect:
+          Code: 200
+          JSONBody:
+            id: replay
+            result:
+              structuredContent:
+                {taskId: '$taskID', runId: '$runID', outcome: approve, reviewedVersion: 2}
+  changed:
+    action: http/runner:send
+    requests:
+      - URL: $workflowURL
+        Method: POST
+        Header:
+          Content-Type: [application/json]
+          Accept: [application/json]
+          Authorization: ['Bearer fixture-decisions-human']
+          MCP-Protocol-Version: ['2026-07-28']
+          Mcp-Method: [tools/call]
+          Mcp-Name: [workflow_respond]
+        JSONBody:
+          jsonrpc: '2.0'
+          id: changed
+          method: tools/call
+          params:
+            name: workflow_respond
+            arguments: {taskId: '$taskID', key: respond-review, outcome: reject, expectedStepVersion: 2, reviewHash: '$reviewHash', note: 'Reviewed original document', attachments: [{port: review, target: 'file://fixture/review.pdf', visibility: public}, {port: review, target: 'file://fixture/review.xlsx'}]}
+            _meta:
+              io.modelcontextprotocol/protocolVersion: '2026-07-28'
+              io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
+        expect:
+          Code: 200
+          JSONBody:
+            id: changed
+            error: {code: -32009}
+  completedTasks:
+    action: http/runner:send
+    requests:
+      - URL: $workflowURL
+        Method: POST
+        Header:
+          Content-Type: [application/json]
+          Accept: [application/json]
+          Authorization: ['Bearer fixture-decisions-human']
+          MCP-Protocol-Version: ['2026-07-28']
+          Mcp-Method: [tools/call]
+          Mcp-Name: [workflow_list_assignments]
+        JSONBody:
+          jsonrpc: '2.0'
+          id: completedTasks
+          method: tools/call
+          params:
+            name: workflow_list_assignments
+            arguments: {status: completed}
+            _meta:
+              io.modelcontextprotocol/protocolVersion: '2026-07-28'
+              io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
+        expect:
+          Code: 200
+          JSONBody:
+            id: completedTasks
+            result:
+              structuredContent:
+                "@length@tasks": 1
+                tasks:
+                  - {id: '$taskID', status: completed}
+  successor:
+    action: dsunit:query
+    datastore: fluxor
+    SQL: |
+      SELECT HEX(d.dispatch_id) AS nextHex, s.visit_no, d.status
+      FROM workflow_dispatch d JOIN workflow_step_run s ON s.scope_id=d.scope_id AND s.run_id=d.run_id AND s.visit_id=d.visit_id
+      WHERE d.scope_id=X'${scopeHex}' AND HEX(d.run_id)=HEX('${runID}') AND HEX(s.node_id)=HEX('accepted')
+    expect:
+      - {visit_no: 1, status: ready}
+    post:
+      nextHex: ${Records[0].nextHex}
+  finish:
+    action: exec:run
+    strictCompletion: true
+    checkError: true
+    commands:
+      - 'test "$("${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${nextHex}" -enter)" = true'
+  finished:
+    action: http/runner:send
+    requests:
+      - URL: $workflowURL
+        Method: POST
+        Header:
+          Content-Type: [application/json]
+          Accept: [application/json]
+          Authorization: ['Bearer fixture-decisions-human']
+          MCP-Protocol-Version: ['2026-07-28']
+          Mcp-Method: [tools/call]
+          Mcp-Name: [workflow_get_run]
+        JSONBody:
+          jsonrpc: '2.0'
+          id: finished
+          method: tools/call
+          params:
+            name: workflow_get_run
+            arguments: {id: '$runID'}
+            _meta:
+              io.modelcontextprotocol/protocolVersion: '2026-07-28'
+              io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
+        expect:
+          Code: 200
+          JSONBody:
+            id: finished
+            result:
+              structuredContent:
+                {id: '$runID', revision: review-1, status: completed, businessState: accepted, version: 4}
+  publicFiles:
+    action: http/runner:send
+    requests:
+      - URL: $workflowURL
+        Method: POST
+        Header:
+          Content-Type: [application/json]
+          Accept: [application/json]
+          Authorization: ['Bearer fixture-decisions-observer']
+          MCP-Protocol-Version: ['2026-07-28']
+          Mcp-Method: [tools/call]
+          Mcp-Name: [workflow_get_run]
+        JSONBody:
+          jsonrpc: '2.0'
+          id: publicFiles
+          method: tools/call
+          params:
+            name: workflow_get_run
+            arguments: {id: '$runID'}
+            _meta:
+              io.modelcontextprotocol/protocolVersion: '2026-07-28'
+              io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
+        expect:
+          Code: 200
+          JSONBody:
+            id: publicFiles
+            result:
+              structuredContent:
+                "@length@references": 1
+                references:
+                  - {port: review, direction: output, ordinal: 0, visibility: public, target: 'file://fixture/review.pdf'}
+  privateFiles:
+    action: http/runner:send
+    requests:
+      - URL: $workflowURL
+        Method: POST
+        Header:
+          Content-Type: [application/json]
+          Accept: [application/json]
+          Authorization: ['Bearer fixture-decisions-human']
+          MCP-Protocol-Version: ['2026-07-28']
+          Mcp-Method: [tools/call]
+          Mcp-Name: [workflow_get_run]
+        JSONBody:
+          jsonrpc: '2.0'
+          id: privateFiles
+          method: tools/call
+          params:
+            name: workflow_get_run
+            arguments: {id: '$runID'}
+            _meta:
+              io.modelcontextprotocol/protocolVersion: '2026-07-28'
+              io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
+        expect:
+          Code: 200
+          JSONBody:
+            id: privateFiles
+            result:
+              structuredContent:
+                "@length@references": 2
+                references:
+                  - {direction: output, ordinal: 0, visibility: public, target: 'file://fixture/review.pdf'}
+                  - {direction: output, ordinal: 1, visibility: private, target: 'file://fixture/review.xlsx'}
+  history:
+    action: dsunit:query
+    datastore: fluxor
+    SQL: SELECT sequence_no, event_kind FROM workflow_event WHERE scope_id=X'${scopeHex}' AND HEX(run_id)=HEX('${runID}') ORDER BY sequence_no
+    expect:
+      - {sequence_no: 1, event_kind: started}
+      - {sequence_no: 2, event_kind: task_opened}
+      - {sequence_no: 3, event_kind: transition}
+      - {sequence_no: 4, event_kind: completed}
+  receipt:
+    action: dsunit:query
+    datastore: fluxor
+    SQL: SELECT COUNT(*) AS decisions, MAX(reviewed_version) AS reviewed FROM workflow_decision WHERE scope_id=X'${scopeHex}' AND HEX(task_id)=HEX('${taskID}')
+    expect:
+      - {decisions: 1, reviewed: 2}

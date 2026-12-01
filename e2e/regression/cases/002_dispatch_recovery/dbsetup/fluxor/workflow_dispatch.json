@@ -1,0 +1,14 @@
+[
+  {
+    "scope_id": "$Base64Decode('HMnLas8oricK1IW9MAwhTZtrh1RvNiea8cEqVr9jaDI=')",
+    "run_id": "$Base64Decode('aHlkcmF0ZWQtcmV2aWV3')",
+    "visit_id": "$Base64Decode('cmV2aWV3LXZpc2l0')",
+    "dispatch_id": "$Base64Decode('cmV2aWV3LWVudGVy')",
+    "action_key": "enter",
+    "dispatch_kind": "resume",
+    "request_bytes": "$Base64Decode('e30=')",
+    "status": "ready",
+    "available_at": "2020-01-01 00:00:00",
+    "claim_version": 0
+  }
+]

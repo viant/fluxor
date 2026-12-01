@@ -1,0 +1,21 @@
+#package('internal/workflow/assignments')
+#setting($_ = $input_type('AssignmentsInput'))
+#setting($_ = $output_type('AssignmentsOutput'))
+#setting($_ = $case_format('lc'))
+#setting($_ = $route('/internal/workflow/assignments','GET'))
+#setting($_ = $internal(true))
+#setting($_ = $connector('workflow'))
+
+#define($_ = $ScopeID<[]byte>(query/scopeId).Required())
+#define($_ = $AssigneeKind<string>(query/assigneeKind).Required())
+#define($_ = $AssigneeKey<[]byte>(query/assigneeKey).Required())
+#define($_ = $Status<string>(query/status).Required())
+#define($_ = $OpenedAfter<string>(query/openedAfter).Required())
+#define($_ = $AfterID<[]byte>(query/afterId).Required())
+#define($_ = $PageSize<int>(query/pageSize).Required())
+#define($_ = $Tasks<[]*Assignment>(output/view))
+
+SELECT a.*, type(a,'Assignment'), CAST(a.task_id AS []byte), CAST(a.run_id AS []byte),
+       CAST(a.visit_id AS []byte), CAST(a.node_id AS []byte), CAST(a.opened AS string),
+       CAST(a.expected_step_version AS int), CAST(a.review_hash AS []byte)
+FROM (${embed:sql/tasks.sql}) a

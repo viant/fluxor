@@ -1,0 +1,11 @@
+{
+  "name": "fluxor-ui",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.jsx",
+    "./styles.css": "./src/workflow.css"
+  },
+  "peerDependencies": { "react": ">=18 <20" }
+}

@@ -1,0 +1,19 @@
+#package('internal/workflow/outputjson')
+#setting($_ = $input_type('OutputjsonInput'))
+#setting($_ = $output_type('OutputjsonOutput'))
+#setting($_ = $case_format('lc'))
+#setting($_ = $route('/internal/workflow/outputjson','PUT'))
+#setting($_ = $internal(true))
+#setting($_ = $connector('workflow'))
+
+#define($_ = $ScopeHex<string>(query/scopeHex).Required())
+#define($_ = $RunHex<string>(query/runHex).Required())
+#define($_ = $ValueHex<string>(query/valueHex).Required())
+#define($_ = $VisitHex<string>(query/visitHex).Required())
+#define($_ = $OwnerHex<string>(query/ownerHex).Required())
+#define($_ = $Policy<string>(query/policy).Required())
+#define($_ = $PayloadHex<string>(query/payloadHex).Required())
+
+#define($_ = $Status<string>(output/status))
+
+$dml.Execute("INSERT INTO workflow_value (scope_id,run_id,value_id,producer_visit,value_kind,visibility,owner_subject,policy_ref,payload_bytes,created_at) VALUES(UNHEX(?),UNHEX(?),UNHEX(?),UNHEX(?),'json','private',UNHEX(?),?,UNHEX(?),CURRENT_TIMESTAMP)", $Input.ScopeHex, $Input.RunHex, $Input.ValueHex, $Input.VisitHex, $Input.OwnerHex, $Input.Policy, $Input.PayloadHex)

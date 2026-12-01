@@ -1,0 +1,12 @@
+[
+  {"table_name": "workflow_attempt"},
+  {"table_name": "workflow_decision"},
+  {"table_name": "workflow_dispatch"},
+  {"table_name": "workflow_event"},
+  {"table_name": "workflow_run"},
+  {"table_name": "workflow_scope"},
+  {"table_name": "workflow_step_run"},
+  {"table_name": "workflow_task"},
+  {"table_name": "workflow_value"},
+  {"table_name": "workflow_value_binding"}
+]

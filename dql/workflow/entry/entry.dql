@@ -1,0 +1,21 @@
+#package('internal/workflow/entry')
+#setting($_ = $input_type('EntryInput'))
+#setting($_ = $output_type('EntryOutput'))
+#setting($_ = $case_format('lc'))
+#setting($_ = $route('/internal/workflow/entry','GET'))
+#setting($_ = $internal(true))
+#setting($_ = $connector('workflow'))
+
+#define($_ = $ScopeID<[]byte>(query/scopeID).Required())
+#define($_ = $DispatchID<[]byte>(query/dispatchID).Required())
+
+#define($_ = $Entries<[]*Entry>(output/view))
+
+SELECT e.*, type(e,'Entry'),
+       CAST(e.run_id AS []byte), CAST(e.visit_id AS []byte), CAST(e.node_id AS []byte),
+       CAST(e.owner_subject AS []byte), CAST(e.definition_hash AS []byte), CAST(e.checkpoint_bytes AS []byte),
+       CAST(e.agent_run_id AS []byte), CAST(e.turn_id AS []byte), CAST(e.error_code AS []byte), CAST(e.request_bytes AS []byte), CAST(e.claim_version AS int), CAST(e.unexpired AS int),
+       CAST(e.issuer_id AS []byte), CAST(e.tenant_id AS []byte), CAST(e.account_id AS []byte), CAST(e.workspace_id AS []byte),
+       CAST(e.business_state AS []byte), CAST(e.started_by AS []byte), CAST(e.run_policy AS string),
+       CAST(e.run_status AS string), CAST(e.step_status AS string), CAST(e.state_version AS int), CAST(e.step_version AS int)
+FROM (${embed:sql/entry.sql}) e

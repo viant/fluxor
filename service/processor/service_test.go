@@ -67,7 +67,7 @@ func TestService_StartProcess(t *testing.T) {
 			executionDAO := execMemory.New()
 
 			// Create actions registry and register printer service
-			actions := extension.NewActions()
+			actions := extension.NewActions(nil)
 			actions.Register(printer.New())
 
 			// Create executor service

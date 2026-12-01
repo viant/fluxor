@@ -1,0 +1,18 @@
+#package('internal/workflow/lease')
+#setting($_ = $input_type('LeaseInput'))
+#setting($_ = $output_type('LeaseOutput'))
+#setting($_ = $case_format('lc'))
+#setting($_ = $route('/internal/workflow/lease','GET'))
+#setting($_ = $internal(true))
+#setting($_ = $connector('workflow'))
+
+#define($_ = $ScopeID<[]byte>(query/scopeId).Required())
+#define($_ = $DispatchID<[]byte>(query/dispatchId).Required())
+#define($_ = $LeaseToken<string>(query/leaseToken).Required())
+#define($_ = $Version<int>(query/version).Required())
+#define($_ = $Leases<[]*Lease>(output/view))
+
+SELECT leases.*, type(leases,'Lease'),
+       CAST(leases.scope_id AS []byte), CAST(leases.dispatch_id AS []byte),
+       CAST(leases.run_id AS []byte), CAST(leases.visit_id AS []byte)
+FROM (${embed:sql/leases.sql}) leases

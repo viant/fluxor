@@ -1,0 +1,17 @@
+#package('internal/workflow/visitcount')
+#setting($_ = $input_type('VisitcountInput'))
+#setting($_ = $output_type('VisitcountOutput'))
+#setting($_ = $case_format('lc'))
+#setting($_ = $route('/internal/workflow/visitcount','GET'))
+#setting($_ = $internal(true))
+#setting($_ = $connector('workflow'))
+
+#define($_ = $ScopeID<[]byte>(query/scopeID).Required())
+#define($_ = $RunID<[]byte>(query/runID).Required())
+#define($_ = $NodeID<[]byte>(query/nodeID).Required())
+
+#define($_ = $Counts<[]*VisitCount>(output/view))
+
+SELECT a.*, type(a,'VisitCount'),
+       CAST(a.previous AS int)
+FROM (${embed:sql/rows.sql}) a

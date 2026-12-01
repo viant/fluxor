@@ -1,0 +1,16 @@
+#package('internal/workflow/ready')
+
+#setting($_ = $input_type('ReadyInput'))
+#setting($_ = $output_type('ReadyOutput'))
+#setting($_ = $case_format('lc'))
+#setting($_ = $route('/internal/workflow/ready', 'GET'))
+#setting($_ = $internal(true))
+#setting($_ = $connector('workflow'))
+
+#define($_ = $Work<[]*Work>(output/view))
+
+SELECT work.*, type(work,'Work'),
+       CAST(work.scope_id AS []byte), CAST(work.dispatch_id AS []byte),
+       CAST(work.run_id AS []byte), CAST(work.visit_id AS []byte),
+       CAST(work.claim_version AS int), CAST(work.database_time AS string)
+FROM (${embed:sql/work.sql}) work

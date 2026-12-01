@@ -1,0 +1,18 @@
+#package('internal/workflow/closetask')
+#setting($_ = $input_type('ClosetaskInput'))
+#setting($_ = $output_type('ClosetaskOutput'))
+#setting($_ = $case_format('lc'))
+#setting($_ = $route('/internal/workflow/closetask','PUT'))
+#setting($_ = $internal(true))
+#setting($_ = $connector('workflow'))
+
+#define($_ = $ScopeHex<string>(query/scopeHex).Required())
+#define($_ = $TaskHex<string>(query/taskHex).Required())
+#define($_ = $AssigneeKind<string>(query/assigneeKind).Required())
+#define($_ = $AssigneeHex<string>(query/assigneeHex).Required())
+#define($_ = $StepVersion<int>(query/stepVersion).Required())
+#define($_ = $ReviewHex<string>(query/reviewHex).Required())
+
+#define($_ = $Status<string>(output/status))
+
+$dml.Execute("UPDATE workflow_task SET status='completed' WHERE scope_id=UNHEX(?) AND task_id=UNHEX(?) AND status='pending' AND (expires_at IS NULL OR expires_at>CURRENT_TIMESTAMP) AND assignee_kind=? AND assignee_key=UNHEX(?) AND expected_step_version=? AND review_hash=UNHEX(?)", $Input.ScopeHex, $Input.TaskHex, $Input.AssigneeKind, $Input.AssigneeHex, $Input.StepVersion, $Input.ReviewHex)

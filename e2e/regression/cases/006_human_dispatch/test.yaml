@@ -1,0 +1,140 @@
+init:
+  runDir: $params.runDir
+  project: $params.project
+pipeline:
+  host:
+    action: run
+    request: '@../../common/serve'
+    sharedState: true
+    params:
+      runDir: $runDir
+      definition: ${project}/e2e/regression/common/review.json
+      revision: worker
+  start:
+    action: http/runner:send
+    requests:
+      - URL: $workflowURL
+        Method: POST
+        Header:
+          Content-Type: [application/json]
+          Accept: [application/json]
+          Authorization: ['Bearer fixture-account-b']
+          MCP-Protocol-Version: ['2026-07-28']
+          Mcp-Method: [tools/call]
+          Mcp-Name: [workflow_start]
+        JSONBody:
+          jsonrpc: '2.0'
+          id: start
+          method: tools/call
+          params:
+            name: workflow_start
+            arguments: {uri: 'workflow://example/document-review', key: open-human-task}
+            _meta:
+              io.modelcontextprotocol/protocolVersion: '2026-07-28'
+              io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
+        expect:
+          Code: 200
+          JSONBody:
+            id: start
+            result:
+              structuredContent:
+                status: running
+                version: 1
+  admitted:
+    action: nop
+    init:
+      response: $AsMap($start.Responses[0].Body)
+      runID: $response.result.structuredContent.id
+  notification:
+    action: dsunit:query
+    datastore: fluxor
+    SQL: |
+      SELECT HEX(scope_id) AS scopeHex, HEX(dispatch_id) AS dispatchHex, status
+      FROM workflow_dispatch WHERE HEX(run_id)=HEX('${runID}')
+    expect:
+      - {status: ready}
+    post:
+      scopeHex: ${Records[0].scopeHex}
+      dispatchHex: ${Records[0].dispatchHex}
+  work:
+    action: exec:run
+    strictCompletion: true
+    checkError: true
+    commands:
+      - 'test "$("${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${dispatchHex}" -enter)" = true'
+      - 'test "$("${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${dispatchHex}" -enter)" = false'
+  inbox:
+    action: http/runner:send
+    requests:
+      - URL: $workflowURL
+        Method: POST
+        Header:
+          Content-Type: [application/json]
+          Accept: [application/json]
+          Authorization: ['Bearer fixture-account-b']
+          MCP-Protocol-Version: ['2026-07-28']
+          Mcp-Method: [tools/call]
+          Mcp-Name: [workflow_list_assignments]
+        JSONBody:
+          jsonrpc: '2.0'
+          id: inbox
+          method: tools/call
+          params:
+            name: workflow_list_assignments
+            arguments: {status: active}
+            _meta:
+              io.modelcontextprotocol/protocolVersion: '2026-07-28'
+              io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
+        expect:
+          Code: 200
+          JSONBody:
+            id: inbox
+            result:
+              structuredContent:
+                "@length@tasks": 1
+                tasks:
+                  - {runId: '$runID', step: review, status: active, stepVersion: 2}
+  waiting:
+    action: http/runner:send
+    requests:
+      - URL: $workflowURL
+        Method: POST
+        Header:
+          Content-Type: [application/json]
+          Accept: [application/json]
+          Authorization: ['Bearer fixture-account-b']
+          MCP-Protocol-Version: ['2026-07-28']
+          Mcp-Method: [tools/call]
+          Mcp-Name: [workflow_get_run]
+        JSONBody:
+          jsonrpc: '2.0'
+          id: waiting
+          method: tools/call
+          params:
+            name: workflow_get_run
+            arguments: {id: '$runID'}
+            _meta:
+              io.modelcontextprotocol/protocolVersion: '2026-07-28'
+              io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
+        expect:
+          Code: 200
+          JSONBody:
+            id: waiting
+            result:
+              structuredContent:
+                status: waiting
+                version: 2
+  committed:
+    action: dsunit:query
+    datastore: fluxor
+    SQL: |
+      SELECT d.status AS dispatch_state, d.claim_version AS claims, s.status AS step_state,
+             t.status AS task_state, t.assignee_kind, HEX(t.assignee_key) AS recipient,
+             LENGTH(t.review_hash) AS hash_size, e.event_kind
+      FROM workflow_dispatch d
+      JOIN workflow_step_run s ON s.scope_id=d.scope_id AND s.run_id=d.run_id AND s.visit_id=d.visit_id
+      JOIN workflow_task t ON t.scope_id=s.scope_id AND t.run_id=s.run_id AND t.visit_id=s.visit_id
+      JOIN workflow_event e ON e.scope_id=t.scope_id AND e.run_id=t.run_id AND e.visit_id=t.visit_id
+      WHERE d.scope_id=X'${scopeHex}' AND d.dispatch_id=X'${dispatchHex}'
+    expect:
+      - {dispatch_state: delivered, claims: 1, step_state: waiting, task_state: pending, assignee_kind: role, recipient: '726576696577657273', hash_size: 32, event_kind: task_opened}

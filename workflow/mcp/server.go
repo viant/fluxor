@@ -1,0 +1,131 @@
+// Package mcp exposes authorized workflow commands using the viant/mcp server.
+package mcp
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"github.com/viant/fluxor/workflow"
+	"github.com/viant/jsonrpc"
+	"github.com/viant/mcp-protocol/schema"
+	protocol "github.com/viant/mcp-protocol/server"
+	"github.com/viant/mcp/server"
+)
+
+type GetRequest struct {
+	ID string `json:"id"`
+}
+
+// ResolvePrincipal obtains the verified identity from the request's host context.
+type ResolvePrincipal func(context.Context) (workflow.Principal, error)
+
+func New(ctx context.Context, svc *workflow.Service, resolve ResolvePrincipal) (*server.Server, error) {
+	if svc == nil || resolve == nil {
+		return nil, fmt.Errorf("workflow service and principal resolver required")
+	}
+	factory := protocol.WithDefaultHandler(ctx, func(h *protocol.DefaultHandler) error {
+		if err := protocol.RegisterTool[*workflow.StartRequest, *workflow.Summary](h.Registry, "workflow_start", "Start a published workflow or read back its original admission.", func(ctx context.Context, in *workflow.StartRequest) (*schema.CallToolResult, *jsonrpc.Error) {
+			p, err := resolve(ctx)
+			if err != nil {
+				return nil, jsonrpc.NewError(-32001, "authentication required", nil)
+			}
+			if in == nil {
+				return nil, jsonrpc.NewError(jsonrpc.InvalidParams, "workflow request required", nil)
+			}
+			return result(svc.Start(ctx, p, *in))
+		}); err != nil {
+			return err
+		}
+		if err := protocol.RegisterTool[*workflow.RunListRequest, *workflow.RunPage](h.Registry, "workflow_list_runs", "List visible workflow runs in the current workspace, optionally filtered by workflow URI or execution status.", func(ctx context.Context, in *workflow.RunListRequest) (*schema.CallToolResult, *jsonrpc.Error) {
+			p, err := resolve(ctx)
+			if err != nil {
+				return nil, jsonrpc.NewError(-32001, "authentication required", nil)
+			}
+			if in == nil {
+				in = &workflow.RunListRequest{}
+			}
+			return result(svc.ListRuns(ctx, p, *in))
+		}); err != nil {
+			return err
+		}
+		if err := protocol.RegisterTool[*workflow.AssignmentRequest, *workflow.AssignmentPage](h.Registry, "workflow_list_assignments", "List your human workflow tasks. Status defaults to active and also accepts completed, cancelled or expired. Use the returned cursor for the next page.", func(ctx context.Context, in *workflow.AssignmentRequest) (*schema.CallToolResult, *jsonrpc.Error) {
+			p, err := resolve(ctx)
+			if err != nil {
+				return nil, jsonrpc.NewError(-32001, "authentication required", nil)
+			}
+			if in == nil {
+				in = &workflow.AssignmentRequest{}
+			}
+			return result(svc.ListAssignments(ctx, p, *in))
+		}); err != nil {
+			return err
+		}
+		if err := protocol.RegisterTool[*GetRequest, *workflow.AssignmentDetail](h.Registry, "workflow_get_assignment", "Read your assignment and the outcomes declared by its pinned workflow revision.", func(ctx context.Context, in *GetRequest) (*schema.CallToolResult, *jsonrpc.Error) {
+			p, err := resolve(ctx)
+			if err != nil {
+				return nil, jsonrpc.NewError(-32001, "authentication required", nil)
+			}
+			if in == nil {
+				return nil, jsonrpc.NewError(jsonrpc.InvalidParams, "workflow assignment ID required", nil)
+			}
+			return result(svc.GetAssignment(ctx, p, in.ID))
+		}); err != nil {
+			return err
+		}
+		if err := protocol.RegisterTool[*workflow.DecisionRequest, *workflow.DecisionReceipt](h.Registry, "workflow_respond", "Record a directly authorized human decision for a pending assignment using its reviewed hash, version, outcome and idempotency key.", func(ctx context.Context, in *workflow.DecisionRequest) (*schema.CallToolResult, *jsonrpc.Error) {
+			p, err := resolve(ctx)
+			if err != nil {
+				return nil, jsonrpc.NewError(-32001, "authentication required", nil)
+			}
+			if in == nil {
+				return nil, jsonrpc.NewError(jsonrpc.InvalidParams, "workflow decision required", nil)
+			}
+			return result(svc.Respond(ctx, p, *in))
+		}); err != nil {
+			return err
+		}
+		return protocol.RegisterTool[*GetRequest, *workflow.Summary](h.Registry, "workflow_get_run", "Read a workflow run in the caller’s authorized workspace.", func(ctx context.Context, in *GetRequest) (*schema.CallToolResult, *jsonrpc.Error) {
+			p, err := resolve(ctx)
+			if err != nil {
+				return nil, jsonrpc.NewError(-32001, "authentication required", nil)
+			}
+			if in == nil {
+				return nil, jsonrpc.NewError(jsonrpc.InvalidParams, "workflow run ID required", nil)
+			}
+			return result(svc.Get(ctx, p, in.ID))
+		})
+	})
+	s, err := server.New(server.WithToolProtocolErrors(), server.WithNewHandler(factory), server.WithImplementation(schema.Implementation{Name: "fluxor-workflow", Version: "1"}))
+	if err != nil {
+		return nil, err
+	}
+	s.UseStreamableHTTP(true)
+	return s, nil
+}
+
+func result[T any](summary *T, err error) (*schema.CallToolResult, *jsonrpc.Error) {
+	if err != nil {
+		switch {
+		case errors.Is(err, workflow.ErrAttachment), errors.Is(err, workflow.ErrInvalidTaskQuery), errors.Is(err, workflow.ErrInvalidRunQuery), errors.Is(err, workflow.ErrDecisionInput):
+			return nil, jsonrpc.NewError(jsonrpc.InvalidParams, err.Error(), nil)
+		case errors.Is(err, workflow.ErrRunNotFound), errors.Is(err, workflow.ErrRunDenied):
+			return nil, jsonrpc.NewError(-32004, "workflow run not found", nil)
+		case errors.Is(err, workflow.ErrDecisionDenied):
+			return nil, jsonrpc.NewError(-32003, err.Error(), nil)
+		case errors.Is(err, workflow.ErrDecisionConflict):
+			return nil, jsonrpc.NewError(-32009, err.Error(), nil)
+		case errors.Is(err, workflow.ErrStartConflict):
+			return nil, jsonrpc.NewError(-32009, "workflow start key conflict", nil)
+		case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+			return nil, jsonrpc.NewError(-32008, "workflow request interrupted", nil)
+		default:
+			return nil, jsonrpc.NewError(-32000, "workflow request failed", nil)
+		}
+	}
+	data, err := json.Marshal(summary)
+	if err != nil {
+		return nil, jsonrpc.NewInternalError("workflow response encoding failed", nil)
+	}
+	return &schema.CallToolResult{StructuredContent: json.RawMessage(data), Content: []schema.CallToolResultContentElem{schema.TextContent{Type: "text", Text: string(data)}}}, nil
+}

@@ -1,0 +1,265 @@
+init:
+  runDir: $params.runDir
+  project: $params.project
+pipeline:
+  host:
+    action: run
+    request: '@../../common/serve'
+    sharedState: true
+    params:
+      runDir: $runDir
+      definition: ${project}/e2e/regression/common/review.json
+      revision: inbox
+  active:
+    action: http/runner:send
+    requests:
+      - URL: $workflowURL
+        Method: POST
+        Header:
+          Content-Type: [application/json]
+          Accept: [application/json]
+          Authorization: ['Bearer fixture-tasks']
+          MCP-Protocol-Version: ['2026-07-28']
+          Mcp-Method: [tools/call]
+          Mcp-Name: [workflow_list_assignments]
+        JSONBody:
+          jsonrpc: '2.0'
+          id: active
+          method: tools/call
+          params:
+            name: workflow_list_assignments
+            arguments: {pageSize: 2}
+            _meta:
+              io.modelcontextprotocol/protocolVersion: '2026-07-28'
+              io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
+        expect:
+          Code: 200
+          JSONBody:
+            id: active
+            result:
+              structuredContent:
+                "@length@tasks": 2
+                tasks:
+                  - {id: b-direct, step: b-direct, runId: inbox-run, status: active}
+                  - {id: c-role, step: c-role, runId: inbox-run, status: active}
+  cursor:
+    action: nop
+    init:
+      page: $AsMap($active.Responses[0].Body)
+      after: $page.result.structuredContent.nextCursor
+  nextPage:
+    action: http/runner:send
+    requests:
+      - URL: $workflowURL
+        Method: POST
+        Header:
+          Content-Type: [application/json]
+          Accept: [application/json]
+          Authorization: ['Bearer fixture-tasks']
+          MCP-Protocol-Version: ['2026-07-28']
+          Mcp-Method: [tools/call]
+          Mcp-Name: [workflow_list_assignments]
+        JSONBody:
+          jsonrpc: '2.0'
+          id: nextPage
+          method: tools/call
+          params:
+            name: workflow_list_assignments
+            arguments: {pageSize: 2, cursor: '$after'}
+            _meta:
+              io.modelcontextprotocol/protocolVersion: '2026-07-28'
+              io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
+        expect:
+          Code: 200
+          JSONBody:
+            id: nextPage
+            result:
+              structuredContent:
+                "@length@tasks": 1
+                tasks:
+                  - {id: d-group, step: d-group, runId: inbox-run, status: active}
+  completed:
+    action: http/runner:send
+    requests:
+      - URL: $workflowURL
+        Method: POST
+        Header:
+          Content-Type: [application/json]
+          Accept: [application/json]
+          Authorization: ['Bearer fixture-tasks']
+          MCP-Protocol-Version: ['2026-07-28']
+          Mcp-Method: [tools/call]
+          Mcp-Name: [workflow_list_assignments]
+        JSONBody:
+          jsonrpc: '2.0'
+          id: completed
+          method: tools/call
+          params:
+            name: workflow_list_assignments
+            arguments: {status: completed}
+            _meta:
+              io.modelcontextprotocol/protocolVersion: '2026-07-28'
+              io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
+        expect:
+          Code: 200
+          JSONBody:
+            id: completed
+            result:
+              structuredContent:
+                "@length@tasks": 1
+                tasks:
+                  - {id: f-complete, step: f-complete, runId: inbox-run, status: completed}
+  expired:
+    action: http/runner:send
+    requests:
+      - URL: $workflowURL
+        Method: POST
+        Header:
+          Content-Type: [application/json]
+          Accept: [application/json]
+          Authorization: ['Bearer fixture-tasks']
+          MCP-Protocol-Version: ['2026-07-28']
+          Mcp-Method: [tools/call]
+          Mcp-Name: [workflow_list_assignments]
+        JSONBody:
+          jsonrpc: '2.0'
+          id: expired
+          method: tools/call
+          params:
+            name: workflow_list_assignments
+            arguments: {status: expired}
+            _meta:
+              io.modelcontextprotocol/protocolVersion: '2026-07-28'
+              io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
+        expect:
+          Code: 200
+          JSONBody:
+            id: expired
+            result:
+              structuredContent:
+                "@length@tasks": 1
+                tasks:
+                  - {id: g-expired, step: g-expired, runId: inbox-run, status: expired}
+  cancelled:
+    action: http/runner:send
+    requests:
+      - URL: $workflowURL
+        Method: POST
+        Header:
+          Content-Type: [application/json]
+          Accept: [application/json]
+          Authorization: ['Bearer fixture-tasks']
+          MCP-Protocol-Version: ['2026-07-28']
+          Mcp-Method: [tools/call]
+          Mcp-Name: [workflow_list_assignments]
+        JSONBody:
+          jsonrpc: '2.0'
+          id: cancelled
+          method: tools/call
+          params:
+            name: workflow_list_assignments
+            arguments: {status: cancelled}
+            _meta:
+              io.modelcontextprotocol/protocolVersion: '2026-07-28'
+              io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
+        expect:
+          Code: 200
+          JSONBody:
+            id: cancelled
+            result:
+              structuredContent:
+                "@length@tasks": 1
+                tasks:
+                  - {id: h-cancelled, step: h-cancelled, runId: inbox-run, status: cancelled}
+  foreignAccount:
+    action: http/runner:send
+    requests:
+      - URL: $workflowURL
+        Method: POST
+        Header:
+          Content-Type: [application/json]
+          Accept: [application/json]
+          Authorization: ['Bearer fixture-account-b']
+          MCP-Protocol-Version: ['2026-07-28']
+          Mcp-Method: [tools/call]
+          Mcp-Name: [workflow_list_assignments]
+        JSONBody:
+          jsonrpc: '2.0'
+          id: foreignAccount
+          method: tools/call
+          params:
+            name: workflow_list_assignments
+            arguments: {status: active}
+            _meta:
+              io.modelcontextprotocol/protocolVersion: '2026-07-28'
+              io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
+        expect:
+          Code: 200
+          JSONBody:
+            id: foreignAccount
+            result:
+              structuredContent:
+                "@length@tasks": 0
+  foreignCursor:
+    action: http/runner:send
+    requests:
+      - URL: $workflowURL
+        Method: POST
+        Header:
+          Content-Type: [application/json]
+          Accept: [application/json]
+          Authorization: ['Bearer fixture-account-b']
+          MCP-Protocol-Version: ['2026-07-28']
+          Mcp-Method: [tools/call]
+          Mcp-Name: [workflow_list_assignments]
+        JSONBody:
+          jsonrpc: '2.0'
+          id: foreignCursor
+          method: tools/call
+          params:
+            name: workflow_list_assignments
+            arguments: {cursor: '$after'}
+            _meta:
+              io.modelcontextprotocol/protocolVersion: '2026-07-28'
+              io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
+        expect:
+          Code: 200
+          JSONBody:
+            id: foreignCursor
+            error: {code: -32602}
+  wrongStatus:
+    action: http/runner:send
+    requests:
+      - URL: $workflowURL
+        Method: POST
+        Header:
+          Content-Type: [application/json]
+          Accept: [application/json]
+          Authorization: ['Bearer fixture-tasks']
+          MCP-Protocol-Version: ['2026-07-28']
+          Mcp-Method: [tools/call]
+          Mcp-Name: [workflow_list_assignments]
+        JSONBody:
+          jsonrpc: '2.0'
+          id: wrongStatus
+          method: tools/call
+          params:
+            name: workflow_list_assignments
+            arguments: {status: unknown}
+            _meta:
+              io.modelcontextprotocol/protocolVersion: '2026-07-28'
+              io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
+        expect:
+          Code: 200
+          JSONBody:
+            id: wrongStatus
+            error: {code: -32602}
+  persisted:
+    action: dsunit:query
+    datastore: fluxor
+    SQL: |
+      SELECT status, COUNT(*) AS total FROM workflow_task WHERE HEX(run_id)=HEX('inbox-run') GROUP BY status ORDER BY status
+    expect:
+      - {status: cancelled, total: 1}
+      - {status: completed, total: 1}
+      - {status: pending, total: 6}

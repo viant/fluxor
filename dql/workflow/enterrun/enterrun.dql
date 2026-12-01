@@ -1,0 +1,16 @@
+#package('internal/workflow/enterrun')
+#setting($_ = $input_type('EnterrunInput'))
+#setting($_ = $output_type('EnterrunOutput'))
+#setting($_ = $case_format('lc'))
+#setting($_ = $route('/internal/workflow/enterrun','PUT'))
+#setting($_ = $internal(true))
+#setting($_ = $connector('workflow'))
+
+#define($_ = $RunStatus<string>(query/runStatus).Required())
+#define($_ = $ScopeHex<string>(query/scopeHex).Required())
+#define($_ = $RunHex<string>(query/runHex).Required())
+#define($_ = $RunVersion<int>(query/runVersion).Required())
+
+#define($_ = $Status<string>(output/status))
+
+$dml.Execute("UPDATE workflow_run SET status=?,state_version=state_version+1,updated_at=CURRENT_TIMESTAMP,ended_at=CASE WHEN ?='completed' THEN CURRENT_TIMESTAMP ELSE NULL END WHERE scope_id=UNHEX(?) AND run_id=UNHEX(?) AND status='running' AND state_version=?", $Input.RunStatus, $Input.RunStatus, $Input.ScopeHex, $Input.RunHex, $Input.RunVersion)

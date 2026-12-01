@@ -1,0 +1,18 @@
+#package('internal/workflow/claim')
+
+#setting($_ = $input_type('ClaimInput'))
+#setting($_ = $output_type('ClaimOutput'))
+#setting($_ = $case_format('lc'))
+#setting($_ = $route('/internal/workflow/claim','PUT'))
+#setting($_ = $internal(true))
+#setting($_ = $connector('workflow'))
+
+#define($_ = $ScopeHex<string>(query/scopeHex).Required())
+#define($_ = $DispatchHex<string>(query/dispatchHex).Required())
+#define($_ = $ExpectedVersion<int>(query/expectedVersion).Required())
+#define($_ = $LeaseUntil<string>(query/leaseUntil).Required())
+#define($_ = $LeaseToken<string>(query/leaseToken).Required())
+
+#define($_ = $Status<string>(output/status))
+
+$dml.Execute("UPDATE workflow_dispatch SET status='leased', claim_version=claim_version+1, lease_token=?, lease_until=? WHERE scope_id=UNHEX(?) AND dispatch_id=UNHEX(?) AND claim_version=? AND ? > CURRENT_TIMESTAMP AND ((status='ready' AND available_at<=CURRENT_TIMESTAMP) OR (status='leased' AND lease_until<=CURRENT_TIMESTAMP))", $Input.LeaseToken, $Input.LeaseUntil, $Input.ScopeHex, $Input.DispatchHex, $Input.ExpectedVersion, $Input.LeaseUntil)

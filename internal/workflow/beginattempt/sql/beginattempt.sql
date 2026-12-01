@@ -1,0 +1,1 @@
+$dml.Execute("INSERT INTO workflow_attempt (scope_id,run_id,visit_id,attempt_no,status,started_at) VALUES(UNHEX(?),UNHEX(?),UNHEX(?),1,'queued',CURRENT_TIMESTAMP)", $Input.ScopeHex, $Input.RunHex, $Input.VisitHex)

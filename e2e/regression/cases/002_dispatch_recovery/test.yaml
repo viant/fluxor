@@ -1,0 +1,30 @@
+init:
+  runDir: $params.runDir
+  project: $params.project
+pipeline:
+  before:
+    action: dsunit:query
+    datastore: fluxor
+    SQL: |
+      SELECT HEX(d.scope_id) AS scopeHex, HEX(d.dispatch_id) AS dispatchHex, d.status, d.claim_version AS version
+      FROM workflow_dispatch d WHERE HEX(d.dispatch_id)=HEX('review-enter')
+    expect:
+      - {status: ready, version: 0}
+    post:
+      scopeHex: ${Records[0].scopeHex}
+      dispatchHex: ${Records[0].dispatchHex}
+  competingWorkers:
+    action: exec:run
+    strictCompletion: true
+    checkError: true
+    timeoutMs: 30000
+    commands:
+      - python3 "${project}/e2e/regression/cases/002_dispatch_recovery/workers.py" "${runDir}" "${scopeHex}" "${dispatchHex}"
+  after:
+    action: dsunit:query
+    datastore: fluxor
+    SQL: |
+      SELECT status, claim_version AS version, LENGTH(lease_token) AS tokenLength
+      FROM workflow_dispatch WHERE scope_id=X'${scopeHex}' AND dispatch_id=X'${dispatchHex}'
+    expect:
+      - {status: leased, version: 2, tokenLength: 36}

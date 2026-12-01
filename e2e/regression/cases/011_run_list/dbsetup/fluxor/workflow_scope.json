@@ -1,0 +1,9 @@
+[
+  {
+    "issuer_id": "fixture",
+    "tenant_id": "tenant",
+    "account_id": "account-runs",
+    "workspace_id": "workspace",
+    "scope_id": "$Base64Decode('bHeo+wDiHGNp7BAk09AwXe7LtT9MMYLH6SVa4JsB94E=')"
+  }
+]

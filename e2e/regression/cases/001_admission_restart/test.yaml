@@ -1,0 +1,232 @@
+init:
+  runDir: $params.runDir
+  project: $params.project
+  definition: ${project}/e2e/regression/common/review.json
+pipeline:
+  firstHost:
+    action: run
+    request: '@../../common/serve'
+    sharedState: true
+    params:
+      runDir: $runDir
+      definition: $definition
+      revision: '1'
+  admit:
+    action: http/runner:send
+    requests:
+      - URL: $workflowURL
+        Method: POST
+        Header:
+          Content-Type: [application/json]
+          Accept: [application/json]
+          Authorization: ['Bearer fixture-account-a']
+          MCP-Protocol-Version: ['2026-07-28']
+          Mcp-Method: [tools/call]
+          Mcp-Name: [workflow_start]
+        JSONBody:
+          jsonrpc: '2.0'
+          id: admit
+          method: tools/call
+          params:
+            name: workflow_start
+            arguments: {uri: 'workflow://example/document-review', key: admission-1}
+            _meta:
+              io.modelcontextprotocol/protocolVersion: '2026-07-28'
+              io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
+        expect:
+          Code: 200
+          JSONBody:
+            jsonrpc: '2.0'
+            id: admit
+            result: {structuredContent: {revision: '1', status: running, version: 1}}
+  admitted:
+    action: nop
+    init:
+      response: $AsMap($admit.Responses[0].Body)
+      admittedRun: $response.result.structuredContent
+      runID: $response.result.structuredContent.id
+  crash:
+    action: process:stop
+    signal: KILL
+    input: ${runDir}/host
+  replacement:
+    action: run
+    request: '@../../common/serve'
+    sharedState: true
+    params:
+      runDir: $runDir
+      definition: $definition
+      revision: '2'
+  replay:
+    action: http/runner:send
+    requests:
+      - URL: $workflowURL
+        Method: POST
+        Header:
+          Content-Type: [application/json]
+          Accept: [application/json]
+          Authorization: ['Bearer fixture-account-a']
+          MCP-Protocol-Version: ['2026-07-28']
+          Mcp-Method: [tools/call]
+          Mcp-Name: [workflow_start]
+        JSONBody:
+          jsonrpc: '2.0'
+          id: replay
+          method: tools/call
+          params:
+            name: workflow_start
+            arguments: {uri: 'workflow://example/document-review', key: admission-1}
+            _meta:
+              io.modelcontextprotocol/protocolVersion: '2026-07-28'
+              io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
+        expect:
+          Code: 200
+          JSONBody:
+            jsonrpc: '2.0'
+            id: replay
+            result: {structuredContent: {id: '$runID', revision: '1', status: running, version: 1}}
+  readAfterCrash:
+    action: http/runner:send
+    requests:
+      - URL: $workflowURL
+        Method: POST
+        Header:
+          Content-Type: [application/json]
+          Accept: [application/json]
+          Authorization: ['Bearer fixture-account-a']
+          MCP-Protocol-Version: ['2026-07-28']
+          Mcp-Method: [tools/call]
+          Mcp-Name: [workflow_get_run]
+        JSONBody:
+          jsonrpc: '2.0'
+          id: readAfterCrash
+          method: tools/call
+          params:
+            name: workflow_get_run
+            arguments: {id: '$runID'}
+            _meta:
+              io.modelcontextprotocol/protocolVersion: '2026-07-28'
+              io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
+        expect:
+          Code: 200
+          JSONBody:
+            jsonrpc: '2.0'
+            id: readAfterCrash
+            result:
+              structuredContent:
+                id: $runID
+                uri: $admittedRun.uri
+                revision: $admittedRun.revision
+                fingerprint: $admittedRun.fingerprint
+                status: $admittedRun.status
+                version: $admittedRun.version
+  persistedAdmission:
+    action: dsunit:query
+    datastore: fluxor
+    SQL: |
+      SELECT r.definition_uri AS uri, CAST(r.definition_revision AS CHAR) AS revision,
+             LOWER(HEX(r.definition_hash)) AS fingerprint, r.status, r.state_version AS version
+      FROM workflow_run r JOIN workflow_scope s ON s.scope_id=r.scope_id
+      WHERE HEX(s.account_id)=HEX('account-a') AND HEX(r.run_id)=HEX('${runID}')
+    expect:
+      - uri: $admittedRun.uri
+        revision: $admittedRun.revision
+        fingerprint: $admittedRun.fingerprint
+        status: $admittedRun.status
+        version: $admittedRun.version
+  foreignAccount:
+    action: http/runner:send
+    requests:
+      - URL: $workflowURL
+        Method: POST
+        Header:
+          Content-Type: [application/json]
+          Accept: [application/json]
+          Authorization: ['Bearer fixture-account-b']
+          MCP-Protocol-Version: ['2026-07-28']
+          Mcp-Method: [tools/call]
+          Mcp-Name: [workflow_get_run]
+        JSONBody:
+          jsonrpc: '2.0'
+          id: foreignAccount
+          method: tools/call
+          params:
+            name: workflow_get_run
+            arguments: {id: '$runID'}
+            _meta:
+              io.modelcontextprotocol/protocolVersion: '2026-07-28'
+              io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
+        expect:
+          Code: 200
+          JSONBody:
+            jsonrpc: '2.0'
+            id: foreignAccount
+            error: {code: -32004}
+  conflict:
+    action: http/runner:send
+    requests:
+      - URL: $workflowURL
+        Method: POST
+        Header:
+          Content-Type: [application/json]
+          Accept: [application/json]
+          Authorization: ['Bearer fixture-account-a']
+          MCP-Protocol-Version: ['2026-07-28']
+          Mcp-Method: [tools/call]
+          Mcp-Name: [workflow_start]
+        JSONBody:
+          jsonrpc: '2.0'
+          id: conflict
+          method: tools/call
+          params:
+            name: workflow_start
+            arguments: {uri: 'workflow://example/document-review', key: admission-1, inputs: {other: true}}
+            _meta:
+              io.modelcontextprotocol/protocolVersion: '2026-07-28'
+              io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
+        expect:
+          Code: 200
+          JSONBody:
+            jsonrpc: '2.0'
+            id: conflict
+            error: {code: -32009}
+  newAdmission:
+    action: http/runner:send
+    requests:
+      - URL: $workflowURL
+        Method: POST
+        Header:
+          Content-Type: [application/json]
+          Accept: [application/json]
+          Authorization: ['Bearer fixture-account-a']
+          MCP-Protocol-Version: ['2026-07-28']
+          Mcp-Method: [tools/call]
+          Mcp-Name: [workflow_start]
+        JSONBody:
+          jsonrpc: '2.0'
+          id: newAdmission
+          method: tools/call
+          params:
+            name: workflow_start
+            arguments: {uri: 'workflow://example/document-review', key: admission-2}
+            _meta:
+              io.modelcontextprotocol/protocolVersion: '2026-07-28'
+              io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
+        expect:
+          Code: 200
+          JSONBody:
+            jsonrpc: '2.0'
+            id: newAdmission
+            result: {structuredContent: {revision: '2', status: running, version: 1}}
+  persisted:
+    action: dsunit:query
+    datastore: fluxor
+    SQL: |
+      WITH owned AS (SELECT scope_id FROM workflow_scope WHERE HEX(account_id)=HEX('account-a'))
+      SELECT (SELECT COUNT(*) FROM owned) AS scopes,
+             (SELECT COUNT(*) FROM workflow_run WHERE scope_id IN (SELECT scope_id FROM owned)) AS runs,
+             (SELECT COUNT(*) FROM workflow_step_run WHERE scope_id IN (SELECT scope_id FROM owned)) AS visits,
+             (SELECT COUNT(*) FROM workflow_event WHERE scope_id IN (SELECT scope_id FROM owned)) AS events,
+             (SELECT COUNT(*) FROM workflow_dispatch WHERE scope_id IN (SELECT scope_id FROM owned) AND status='ready' AND claim_version=0) AS ready
+    expect:
+      - {scopes: 1, runs: 2, visits: 2, events: 2, ready: 2}

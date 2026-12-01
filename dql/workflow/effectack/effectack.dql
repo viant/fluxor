@@ -1,0 +1,20 @@
+#package('internal/workflow/effectack')
+#setting($_ = $input_type('EffectackInput'))
+#setting($_ = $output_type('EffectackOutput'))
+#setting($_ = $case_format('lc'))
+#setting($_ = $route('/internal/workflow/effectack','PUT'))
+#setting($_ = $internal(true))
+#setting($_ = $connector('workflow'))
+
+#define($_ = $Receipt<string>(query/receipt).Required())
+#define($_ = $Kind<string>(query/kind).Required())
+#define($_ = $ScopeHex<string>(query/scopeHex).Required())
+#define($_ = $DispatchHex<string>(query/dispatchHex).Required())
+#define($_ = $Token<string>(query/token).Required())
+#define($_ = $ClaimVersion<int>(query/claimVersion).Required())
+#define($_ = $RunVersion<int>(query/runVersion).Required())
+#define($_ = $StepVersion<int>(query/stepVersion).Required())
+
+#define($_ = $Status<string>(output/status))
+
+$dml.Execute("UPDATE workflow_dispatch SET status='delivered',receipt_ref=?,delivered_at=CURRENT_TIMESTAMP,lease_until=NULL,lease_token=NULL WHERE scope_id=UNHEX(?) AND dispatch_id=UNHEX(?) AND status='leased' AND lease_until>CURRENT_TIMESTAMP AND lease_token=? AND claim_version=? AND dispatch_kind=? AND action_key=UNHEX(HEX(?)) AND EXISTS (SELECT 1 FROM workflow_run r JOIN workflow_step_run s ON s.scope_id=r.scope_id AND s.run_id=r.run_id WHERE r.scope_id=workflow_dispatch.scope_id AND r.run_id=workflow_dispatch.run_id AND s.visit_id=workflow_dispatch.visit_id AND r.status='waiting' AND r.state_version=? AND s.status='waiting' AND s.step_version=?)", $Input.Receipt, $Input.ScopeHex, $Input.DispatchHex, $Input.Token, $Input.ClaimVersion, $Input.Kind, $Input.Kind, $Input.RunVersion, $Input.StepVersion)

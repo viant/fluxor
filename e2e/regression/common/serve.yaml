@@ -1,0 +1,29 @@
+init:
+  dir: $params.runDir
+  revision: $params.revision
+pipeline:
+  retirePreviousHost:
+    action: process:stop
+    input: ${dir}/host
+    signal: TERM
+  launch:
+    action: process:start
+    command: ${dir}/host
+    directory: $dir
+    immuneToHangups: true
+    quoteArguments: true
+    arguments: [-dir, '$dir', -revision, '$revision', -definition, '$params.definition']
+  address:
+    action: exec:run
+    timeoutMs: 45000
+    strictCompletion: true
+    checkError: true
+    commands:
+      - 'for n in {1..300}; do test -s "${dir}/endpoint-${revision}" && break; sleep 0.1; done'
+      - 'cat "${dir}/endpoint-${revision}"'
+    extract:
+      - key: endpoint
+        regExpr: '(http://127\.0\.0\.1:[0-9]+/mcp)'
+        required: true
+    post:
+      workflowURL: $Data.endpoint

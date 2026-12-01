@@ -1,0 +1,19 @@
+#package('internal/workflow/transitionevent')
+#setting($_ = $input_type('TransitioneventInput'))
+#setting($_ = $output_type('TransitioneventOutput'))
+#setting($_ = $case_format('lc'))
+#setting($_ = $route('/internal/workflow/transitionevent','PUT'))
+#setting($_ = $internal(true))
+#setting($_ = $connector('workflow'))
+
+#define($_ = $ScopeHex<string>(query/scopeHex).Required())
+#define($_ = $RunHex<string>(query/runHex).Required())
+#define($_ = $VisitHex<string>(query/visitHex).Required())
+#define($_ = $Sequence<int>(query/sequence).Required())
+#define($_ = $ActorHex<string>(query/actorHex).Required())
+#define($_ = $Policy<string>(query/policy).Required())
+#define($_ = $EventHex<string>(query/eventHex).Required())
+
+#define($_ = $Status<string>(output/status))
+
+$dml.Execute("INSERT INTO workflow_event(scope_id,run_id,visit_id,sequence_no,event_kind,actor_subject,policy_ref,event_bytes,recorded_at) VALUES(UNHEX(?),UNHEX(?),UNHEX(?),?,'transition',UNHEX(?),?,UNHEX(?),CURRENT_TIMESTAMP)", $Input.ScopeHex, $Input.RunHex, $Input.VisitHex, $Input.Sequence, $Input.ActorHex, $Input.Policy, $Input.EventHex)

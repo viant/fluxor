@@ -1,0 +1,15 @@
+#package('internal/workflow/beginattempt')
+#setting($_ = $input_type('BeginattemptInput'))
+#setting($_ = $output_type('BeginattemptOutput'))
+#setting($_ = $case_format('lc'))
+#setting($_ = $route('/internal/workflow/beginattempt','PUT'))
+#setting($_ = $internal(true))
+#setting($_ = $connector('workflow'))
+
+#define($_ = $ScopeHex<string>(query/scopeHex).Required())
+#define($_ = $RunHex<string>(query/runHex).Required())
+#define($_ = $VisitHex<string>(query/visitHex).Required())
+
+#define($_ = $Status<string>(output/status))
+
+$dml.Execute("INSERT INTO workflow_attempt (scope_id,run_id,visit_id,attempt_no,status,started_at) VALUES(UNHEX(?),UNHEX(?),UNHEX(?),1,'queued',CURRENT_TIMESTAMP)", $Input.ScopeHex, $Input.RunHex, $Input.VisitHex)

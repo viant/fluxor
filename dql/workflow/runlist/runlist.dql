@@ -1,0 +1,20 @@
+#package('internal/workflow/runlist')
+#setting($_ = $input_type('RunlistInput'))
+#setting($_ = $output_type('RunlistOutput'))
+#setting($_ = $case_format('lc'))
+#setting($_ = $route('/internal/workflow/runlist','GET'))
+#setting($_ = $internal(true))
+#setting($_ = $connector('workflow'))
+
+#define($_ = $ScopeID<[]byte>(query/scopeId).Required())
+#define($_ = $Status<string>(query/status).Required())
+#define($_ = $URIHex<string>(query/uriHex).Required())
+#define($_ = $CreatedAfter<string>(query/createdAfter).Required())
+#define($_ = $AfterID<[]byte>(query/afterId).Required())
+#define($_ = $PageSize<int>(query/pageSize).Required())
+#define($_ = $Runs<[]*RunItem>(output/view))
+
+SELECT r.*, type(r,'RunItem'), CAST(r.run_id AS []byte), CAST(r.definition_revision AS []byte),
+       CAST(r.business_state AS []byte), CAST(r.created AS string), CAST(r.definition_uri AS string),
+       CAST(r.status AS string), CAST(r.state_version AS int), CAST(r.policy_ref AS string)
+FROM (${embed:sql/runs.sql}) r

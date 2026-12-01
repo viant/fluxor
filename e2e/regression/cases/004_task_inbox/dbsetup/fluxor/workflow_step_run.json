@@ -1,0 +1,98 @@
+[
+  {
+    "scope_id": "$Base64Decode('kqPzbwg/mkTXbCT/1m5dfDq/JqOxqeuUp8VQaeJbn4Q=')",
+    "run_id": "$Base64Decode('aW5ib3gtcnVu')",
+    "visit_id": "$Base64Decode('YS1oaWRkZW4tdmlzaXQ=')",
+    "node_id": "a-hidden",
+    "visit_no": 1,
+    "status": "ready",
+    "step_version": 1,
+    "owner_subject": "reviewer",
+    "policy_ref": "private-step",
+    "created_at": "2020-01-01 00:00:00"
+  },
+  {
+    "scope_id": "$Base64Decode('kqPzbwg/mkTXbCT/1m5dfDq/JqOxqeuUp8VQaeJbn4Q=')",
+    "run_id": "$Base64Decode('aW5ib3gtcnVu')",
+    "visit_id": "$Base64Decode('Yi1kaXJlY3QtdmlzaXQ=')",
+    "node_id": "b-direct",
+    "visit_no": 1,
+    "status": "ready",
+    "step_version": 1,
+    "owner_subject": "reviewer",
+    "policy_ref": "review-team",
+    "created_at": "2020-01-01 00:00:00"
+  },
+  {
+    "scope_id": "$Base64Decode('kqPzbwg/mkTXbCT/1m5dfDq/JqOxqeuUp8VQaeJbn4Q=')",
+    "run_id": "$Base64Decode('aW5ib3gtcnVu')",
+    "visit_id": "$Base64Decode('Yy1yb2xlLXZpc2l0')",
+    "node_id": "c-role",
+    "visit_no": 1,
+    "status": "ready",
+    "step_version": 1,
+    "owner_subject": "reviewer",
+    "policy_ref": "review-team",
+    "created_at": "2020-01-01 00:00:00"
+  },
+  {
+    "scope_id": "$Base64Decode('kqPzbwg/mkTXbCT/1m5dfDq/JqOxqeuUp8VQaeJbn4Q=')",
+    "run_id": "$Base64Decode('aW5ib3gtcnVu')",
+    "visit_id": "$Base64Decode('ZC1ncm91cC12aXNpdA==')",
+    "node_id": "d-group",
+    "visit_no": 1,
+    "status": "ready",
+    "step_version": 1,
+    "owner_subject": "reviewer",
+    "policy_ref": "review-team",
+    "created_at": "2020-01-01 00:00:00"
+  },
+  {
+    "scope_id": "$Base64Decode('kqPzbwg/mkTXbCT/1m5dfDq/JqOxqeuUp8VQaeJbn4Q=')",
+    "run_id": "$Base64Decode('aW5ib3gtcnVu')",
+    "visit_id": "$Base64Decode('ZS1vdGhlci12aXNpdA==')",
+    "node_id": "e-other",
+    "visit_no": 1,
+    "status": "ready",
+    "step_version": 1,
+    "owner_subject": "reviewer",
+    "policy_ref": "review-team",
+    "created_at": "2020-01-01 00:00:00"
+  },
+  {
+    "scope_id": "$Base64Decode('kqPzbwg/mkTXbCT/1m5dfDq/JqOxqeuUp8VQaeJbn4Q=')",
+    "run_id": "$Base64Decode('aW5ib3gtcnVu')",
+    "visit_id": "$Base64Decode('Zi1jb21wbGV0ZS12aXNpdA==')",
+    "node_id": "f-complete",
+    "visit_no": 1,
+    "status": "ready",
+    "step_version": 1,
+    "owner_subject": "reviewer",
+    "policy_ref": "review-team",
+    "created_at": "2020-01-01 00:00:00"
+  },
+  {
+    "scope_id": "$Base64Decode('kqPzbwg/mkTXbCT/1m5dfDq/JqOxqeuUp8VQaeJbn4Q=')",
+    "run_id": "$Base64Decode('aW5ib3gtcnVu')",
+    "visit_id": "$Base64Decode('Zy1leHBpcmVkLXZpc2l0')",
+    "node_id": "g-expired",
+    "visit_no": 1,
+    "status": "ready",
+    "step_version": 1,
+    "owner_subject": "reviewer",
+    "policy_ref": "review-team",
+    "created_at": "2020-01-01 00:00:00"
+  },
+  {
+    "scope_id": "$Base64Decode('kqPzbwg/mkTXbCT/1m5dfDq/JqOxqeuUp8VQaeJbn4Q=')",
+    "run_id": "$Base64Decode('aW5ib3gtcnVu')",
+    "visit_id": "$Base64Decode('aC1jYW5jZWxsZWQtdmlzaXQ=')",
+    "node_id": "h-cancelled",
+    "visit_no": 1,
+    "status": "ready",
+    "step_version": 1,
+    "owner_subject": "reviewer",
+    "policy_ref": "review-team",
+    "created_at": "2020-01-01 00:00:00"
+  }
+]

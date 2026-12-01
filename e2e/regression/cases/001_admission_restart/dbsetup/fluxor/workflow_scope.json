@@ -1,0 +1,9 @@
+[
+  {
+    "scope_id": "$Base64Decode('bTST66FcvO0SBCUwLhD4DstkXmbWdZJGoUK+0TZPytk=')",
+    "issuer_id": "$Base64Decode('Zml4dHVyZQ==')",
+    "tenant_id": "$Base64Decode('dGVuYW50')",
+    "account_id": "$Base64Decode('YWNjb3VudC1h')",
+    "workspace_id": "$Base64Decode('d29ya3NwYWNl')"
+  }
+]

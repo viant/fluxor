@@ -1,0 +1,1 @@
+$dml.Execute("INSERT INTO workflow_value_binding(scope_id,run_id,binding_id,visit_id,port_kind,port_name,ordinal_no,value_id) VALUES(UNHEX(?),UNHEX(?),UNHEX(?),UNHEX(?),'output',UNHEX(?),?,UNHEX(?))", $Input.ScopeHex, $Input.RunHex, $Input.SlotHex, $Input.VisitHex, $Input.PortHex, $Input.Ordinal, $Input.ValueHex)

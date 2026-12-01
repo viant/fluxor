@@ -1,0 +1,19 @@
+#package('internal/workflow/outputslot')
+#setting($_ = $input_type('OutputslotInput'))
+#setting($_ = $output_type('OutputslotOutput'))
+#setting($_ = $case_format('lc'))
+#setting($_ = $route('/internal/workflow/outputslot','PUT'))
+#setting($_ = $internal(true))
+#setting($_ = $connector('workflow'))
+
+#define($_ = $ScopeHex<string>(query/scopeHex).Required())
+#define($_ = $RunHex<string>(query/runHex).Required())
+#define($_ = $SlotHex<string>(query/slotHex).Required())
+#define($_ = $VisitHex<string>(query/visitHex).Required())
+#define($_ = $PortHex<string>(query/portHex).Required())
+#define($_ = $Ordinal<int>(query/ordinal).Required())
+#define($_ = $ValueHex<string>(query/valueHex).Required())
+
+#define($_ = $Status<string>(output/status))
+
+$dml.Execute("INSERT INTO workflow_value_binding(scope_id,run_id,binding_id,visit_id,port_kind,port_name,ordinal_no,value_id) VALUES(UNHEX(?),UNHEX(?),UNHEX(?),UNHEX(?),'output',UNHEX(?),?,UNHEX(?))", $Input.ScopeHex, $Input.RunHex, $Input.SlotHex, $Input.VisitHex, $Input.PortHex, $Input.Ordinal, $Input.ValueHex)

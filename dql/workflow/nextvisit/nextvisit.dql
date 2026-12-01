@@ -1,0 +1,25 @@
+#package('internal/workflow/nextvisit')
+#setting($_ = $input_type('NextvisitInput'))
+#setting($_ = $output_type('NextvisitOutput'))
+#setting($_ = $case_format('lc'))
+#setting($_ = $route('/internal/workflow/nextvisit','PUT'))
+#setting($_ = $internal(true))
+#setting($_ = $connector('workflow'))
+
+#define($_ = $ScopeHex<string>(query/scopeHex).Required())
+#define($_ = $RunHex<string>(query/runHex).Required())
+#define($_ = $VisitHex<string>(query/visitHex).Required())
+#define($_ = $NodeHex<string>(query/nodeHex).Required())
+#define($_ = $VisitNo<int>(query/visitNo).Required())
+#define($_ = $OwnerHex<string>(query/ownerHex).Required())
+#define($_ = $Policy<string>(query/policy).Required())
+
+#define($_ = $Agent<string>(query/agent).Required())
+#define($_ = $AgentRevisionHex<string>(query/agentRevisionHex).Required())
+#define($_ = $Playbook<string>(query/playbook).Required())
+#define($_ = $PlaybookRevisionHex<string>(query/playbookRevisionHex).Required())
+#define($_ = $PlaybookHash<string>(query/playbookHash).Required())
+
+#define($_ = $Status<string>(output/status))
+
+$dml.Execute("INSERT INTO workflow_step_run(scope_id,run_id,visit_id,node_id,visit_no,status,step_version,owner_subject,policy_ref,executor_agent_uri,executor_agent_revision,playbook_uri,playbook_revision,playbook_hash,created_at) VALUES(UNHEX(?),UNHEX(?),UNHEX(?),UNHEX(?),?,'ready',1,UNHEX(?),?,NULLIF(?,''),UNHEX(NULLIF(?,'')),NULLIF(?,''),UNHEX(NULLIF(?,'')),UNHEX(NULLIF(?,'')),CURRENT_TIMESTAMP)", $Input.ScopeHex, $Input.RunHex, $Input.VisitHex, $Input.NodeHex, $Input.VisitNo, $Input.OwnerHex, $Input.Policy, $Input.Agent, $Input.AgentRevisionHex, $Input.Playbook, $Input.PlaybookRevisionHex, $Input.PlaybookHash)

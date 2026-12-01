@@ -1,0 +1,19 @@
+#package('internal/workflow/enterevent')
+#setting($_ = $input_type('EntereventInput'))
+#setting($_ = $output_type('EntereventOutput'))
+#setting($_ = $case_format('lc'))
+#setting($_ = $route('/internal/workflow/enterevent','PUT'))
+#setting($_ = $internal(true))
+#setting($_ = $connector('workflow'))
+
+#define($_ = $ScopeHex<string>(query/scopeHex).Required())
+#define($_ = $RunHex<string>(query/runHex).Required())
+#define($_ = $VisitHex<string>(query/visitHex).Required())
+#define($_ = $Sequence<int>(query/sequence).Required())
+#define($_ = $EventKind<string>(query/eventKind).Required())
+#define($_ = $ActorHex<string>(query/actorHex).Required())
+#define($_ = $Policy<string>(query/policy).Required())
+
+#define($_ = $Status<string>(output/status))
+
+$dml.Execute("INSERT INTO workflow_event (scope_id,run_id,visit_id,sequence_no,event_kind,actor_subject,policy_ref,recorded_at) VALUES (UNHEX(?),UNHEX(?),UNHEX(?),?,?,UNHEX(?),?,CURRENT_TIMESTAMP)", $Input.ScopeHex, $Input.RunHex, $Input.VisitHex, $Input.Sequence, $Input.EventKind, $Input.ActorHex, $Input.Policy)
