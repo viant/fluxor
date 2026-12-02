@@ -47,7 +47,7 @@ pipeline:
       runID: $response.result.structuredContent.id
   firstReview:
     action: run
-    request: '@enter'
+    request: '@../../common/enter_visit'
     failOnAssertion: true
     params: {directory: '$runDir', runID: '$runID', expectedStep: review, expectedVisit: 1}
   requestChanges:
@@ -64,7 +64,7 @@ pipeline:
       expected: {result: {structuredContent: {outcome: revise, runId: '$runID', reviewedVersion: 2}}}
   amendment:
     action: run
-    request: '@enter'
+    request: '@../../common/enter_visit'
     failOnAssertion: true
     params: {directory: '$runDir', runID: '$runID', expectedStep: edit, expectedVisit: 1}
   resubmit:
@@ -81,7 +81,7 @@ pipeline:
       expected: {result: {structuredContent: {outcome: resubmit, runId: '$runID', reviewedVersion: 2}}}
   secondReview:
     action: run
-    request: '@enter'
+    request: '@../../common/enter_visit'
     failOnAssertion: true
     params: {directory: '$runDir', runID: '$runID', expectedStep: review, expectedVisit: 2}
   overLimit:
@@ -110,7 +110,7 @@ pipeline:
       expected: {result: {structuredContent: {outcome: approve, runId: '$runID', reviewedVersion: 2}}}
   terminal:
     action: run
-    request: '@enter'
+    request: '@../../common/enter_visit'
     failOnAssertion: true
     params: {directory: '$runDir', runID: '$runID', expectedStep: finish, expectedVisit: 1}
   result:

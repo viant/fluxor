@@ -29,8 +29,9 @@ import (
 const uri = "workflow://example/document-review"
 
 type host struct {
-	revision string
-	document []byte
+	directory string
+	revision  string
+	document  []byte
 }
 
 func (h host) Admit(ctx context.Context, p workflow.Principal, r workflow.StartRequest) (*workflow.Revision, error) {
@@ -105,7 +106,18 @@ func (host) AuthorizeReference(_ context.Context, p workflow.Principal, value wo
 	}
 }
 
-func (host) AssignmentMemberships(_ context.Context, p workflow.Principal) ([]workflow.Assignee, error) {
+func (h host) AssignmentMemberships(_ context.Context, p workflow.Principal) ([]workflow.Assignee, error) {
+	if p.Scope.Account == "account-assignments" || p.Scope.Account == "account-assignments-other" {
+		data, err := os.ReadFile(filepath.Join(h.directory, "assignment-memberships.json"))
+		if err != nil {
+			return nil, err
+		}
+		var accounts map[string]map[string][]workflow.Assignee
+		if err := json.Unmarshal(data, &accounts); err != nil {
+			return nil, err
+		}
+		return accounts[p.Scope.Account][p.Subject], nil
+	}
 	if p.Scope.Account == "account-decisions" && p.Subject == "observer" {
 		return []workflow.Assignee{{Kind: "role", Key: "material-reviewers"}}, nil
 	}
@@ -145,7 +157,7 @@ type interactiveKey struct{}
 // Separate fixture credentials model a human session and the same user's delegated agent session.
 func (host) AuthorizeHumanDecision(ctx context.Context, p workflow.Principal, _ workflow.TaskAccess) (bool, error) {
 	interactive, _ := ctx.Value(interactiveKey{}).(bool)
-	return interactive && p.Subject == "reviewer", nil
+	return interactive && (p.Subject == "reviewer" || p.Subject == "observer"), nil
 }
 
 func main() {
@@ -199,7 +211,7 @@ func main() {
 			log.Fatal(err)
 		}
 		if *enter {
-			service, err := fluxor.Open(ctx, db, workerHost{mailboxHost: mailboxHost{host: host{}, path: filepath.Join(*dir, "mailbox.db"), loseReceipt: *loseReceipt}, dir: *dir, loseAgentReceipt: *loseAgentReceipt})
+			service, err := fluxor.Open(ctx, db, workerHost{mailboxHost: mailboxHost{host: host{directory: *dir}, path: filepath.Join(*dir, "mailbox.db"), loseReceipt: *loseReceipt}, dir: *dir, loseAgentReceipt: *loseAgentReceipt})
 			if err != nil {
 				log.Fatal(err)
 			}
@@ -237,7 +249,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	svc, err := fluxor.Open(ctx, db, host{*revision, data})
+	svc, err := fluxor.Open(ctx, db, host{directory: *dir, revision: *revision, document: data})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -260,6 +272,12 @@ func main() {
 		interactive := false
 		switch r.Header.Get("Authorization") {
 		case "Bearer fixture-account-a":
+		case "Bearer fixture-assignment-reviewer":
+			account, interactive = "account-assignments", true
+		case "Bearer fixture-assignment-peer":
+			account, subject, interactive = "account-assignments", "observer", true
+		case "Bearer fixture-assignment-peer-other":
+			account, subject, interactive = "account-assignments-other", "observer", true
 		case "Bearer fixture-decisions-human":
 			account, interactive = "account-decisions", true
 		case "Bearer fixture-decisions-observer":

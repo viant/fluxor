@@ -1,0 +1,31 @@
+init:
+  project: $params.project
+  assignmentDir: $params.runDir
+  caseDir: ${params.project}/e2e/regression/cases/018_group_review
+  caseKey: group-review
+  assigneeKind: group
+  assignee: operations
+  winner: observer
+pipeline:
+  open:
+    action: run
+    request: '@../../common/assignment/open'
+    sharedState: true
+    failOnAssertion: true
+  foreignSubject:
+    action: run
+    request: '@../../common/assignment/denied'
+    failOnAssertion: true
+    params: {caller: fixture-assignment-peer-other}
+  removeMembership:
+    action: run
+    request: '@../../common/assignment/revoke'
+    failOnAssertion: true
+  decide:
+    action: run
+    request: '@../../common/assignment/approve'
+    failOnAssertion: true
+  finish:
+    action: run
+    request: '@../../common/assignment/finish'
+    failOnAssertion: true

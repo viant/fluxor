@@ -1,0 +1,32 @@
+init:
+  project: $params.project
+  assignmentDir: $params.runDir
+  caseDir: ${params.project}/e2e/regression/cases/017_named_user_review
+  caseKey: named-user
+  assigneeKind: user
+  assignee: observer
+  winner: observer
+pipeline:
+  open:
+    action: run
+    request: '@../../common/assignment/open'
+    sharedState: true
+    failOnAssertion: true
+  foreignSubject:
+    action: run
+    request: '@../../common/assignment/denied'
+    failOnAssertion: true
+    params: {caller: fixture-assignment-peer-other}
+  runAuthor:
+    action: run
+    request: '@../../common/assignment/denied'
+    failOnAssertion: true
+    params: {caller: fixture-assignment-reviewer}
+  decide:
+    action: run
+    request: '@../../common/assignment/approve'
+    failOnAssertion: true
+  finish:
+    action: run
+    request: '@../../common/assignment/finish'
+    failOnAssertion: true

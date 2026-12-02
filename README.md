@@ -56,9 +56,12 @@ cd e2e
 endly -r=run
 endly -r=run driver=sqlite
 endly -r=run -selector-mode=path -i=test_run_review_rework driver=sqlite
+endly -r=run -selector-mode=path -i=test_run_group_review driver=sqlite
 ```
 
 On Docker Desktop, set `DOCKER_HOST` to the active context’s socket if Endly cannot connect. The cases under `regression/cases` carry their own `test.yaml` and `dbsetup/fluxor` fixtures. They exercise the MCP host and check committed rows through an independent database connection. The human-dispatch case starts a review via MCP, delivers the notification to two fresh worker processes and verifies that the inbox contains one assignment. The rework case follows review → edit → review, rejects a second edit beyond the visit limit and approves the same pending task. It verifies all three decisions and their reviewed versions in SQL. Go and Python 3 are required for the host and worker race.
+
+The named-user, group and role cases use two interactive reviewer identities and the same subject in a second account. They change the fixture directory while a review is open, then check inbox visibility, decision access and the recorded actor. The role case races two authorized reviewers over HTTP. The headless group case leaves a review open across membership removal and completes it through the remaining member’s inbox.
 
 ## Table of Contents
 

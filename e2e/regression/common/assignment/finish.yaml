@@ -1,0 +1,29 @@
+pipeline:
+  worker:
+    action: run
+    request: '@../enter_visit'
+    failOnAssertion: true
+    params: {directory: '$assignmentDir', runID: '$runID', expectedStep: accepted, expectedVisit: 1}
+  readRun:
+    action: run
+    request: '@../call_tool'
+    failOnAssertion: true
+    params:
+      url: $workflowURL
+      token: fixture-assignment-reviewer
+      method: workflow_get_run
+      args: {id: '$runID'}
+      expected: {result: {structuredContent: {id: '$runID', status: completed, businessState: accepted, version: 4}}}
+  persisted:
+    action: dsunit:query
+    datastore: fluxor
+    SQL: |
+      SELECT t.assignee_kind, CAST(t.assignee_key AS CHAR) AS assignee, t.status AS task,
+             CASE WHEN HEX(d.actor_subject)=HEX('${winner}') THEN 1 ELSE 0 END AS correct_actor,
+             CAST(d.outcome_key AS CHAR) AS outcome, d.reviewed_version, r.state_version,
+             (SELECT COUNT(*) FROM workflow_event e WHERE e.scope_id=r.scope_id AND e.run_id=r.run_id AND e.event_kind='transition') AS transitions,
+             (SELECT COUNT(*) FROM workflow_dispatch q WHERE q.scope_id=r.scope_id AND q.run_id=r.run_id AND q.status='delivered') AS delivered
+      FROM workflow_task t JOIN workflow_decision d ON d.scope_id=t.scope_id AND d.task_id=t.task_id
+      JOIN workflow_run r ON r.scope_id=t.scope_id AND r.run_id=t.run_id WHERE HEX(t.task_id)=HEX('${taskID}')
+    expect:
+      - {assignee_kind: '$assigneeKind', assignee: '$assignee', task: completed, correct_actor: 1, outcome: approve, reviewed_version: 2, state_version: 4, transitions: 1, delivered: 2}

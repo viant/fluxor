@@ -1,0 +1,22 @@
+pipeline:
+  beforeRemoval:
+    action: run
+    request: '@../call_tool'
+    failOnAssertion: true
+    params:
+      url: $workflowURL
+      token: fixture-assignment-reviewer
+      method: workflow_get_assignment
+      args: {id: '$taskID'}
+      expected: {result: {structuredContent: {step: review, status: active, stepVersion: 2, runId: '$runID'}}}
+  revoke:
+    action: exec:run
+    strictCompletion: true
+    checkError: true
+    commands:
+      - cp "${caseDir}/revoked.json" "${assignmentDir}/assignment-memberships.next" && mv "${assignmentDir}/assignment-memberships.next" "${assignmentDir}/assignment-memberships.json"
+  afterRemoval:
+    action: run
+    request: '@denied'
+    failOnAssertion: true
+    params: {caller: fixture-assignment-reviewer}

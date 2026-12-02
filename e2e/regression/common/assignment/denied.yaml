@@ -1,0 +1,39 @@
+pipeline:
+  inbox:
+    action: run
+    request: '@../call_tool'
+    failOnAssertion: true
+    params:
+      url: $workflowURL
+      token: $params.caller
+      method: workflow_list_assignments
+      args: {status: active}
+      expected: {result: {structuredContent: {'@length@tasks': 0}}}
+  read:
+    action: run
+    request: '@../call_tool'
+    failOnAssertion: true
+    params:
+      url: $workflowURL
+      token: $params.caller
+      method: workflow_get_assignment
+      args: {id: '$taskID'}
+      expected: {error: {code: -32003}}
+  submit:
+    action: run
+    request: '@../call_tool'
+    failOnAssertion: true
+    params:
+      url: $workflowURL
+      token: $params.caller
+      method: workflow_respond
+      args: {taskId: '$taskID', key: '$decisionKey', expectedStepVersion: '$version', reviewHash: '$reviewHash', outcome: approve}
+      expected: {error: {code: -32003}}
+  untouched:
+    action: dsunit:query
+    datastore: fluxor
+    SQL: |
+      SELECT t.status AS task, r.state_version,
+             (SELECT COUNT(*) FROM workflow_decision d WHERE d.scope_id=t.scope_id AND d.task_id=t.task_id) AS decisions
+      FROM workflow_task t JOIN workflow_run r ON r.scope_id=t.scope_id AND r.run_id=t.run_id WHERE HEX(t.task_id)=HEX('${taskID}')
+    expect: [{task: pending, state_version: 2, decisions: 0}]

@@ -1,0 +1,104 @@
+init:
+  project: $params.project
+  assignmentDir: ${params.runDir}/group-revocation
+  browserPort: $params.port
+  caseDir: ${params.project}/e2e/regression/cases/018_group_review
+  caseKey: group-revocation-browser
+  winner: observer
+  assigneeKind: group
+  assignee: operations
+pipeline:
+  runtime:
+    action: run
+    request: '@../../common/runtime'
+    params: {runDir: '$assignmentDir', project: '$project', dist: '${params.runDir}/dist'}
+  priorDownloads:
+    action: exec:run
+    strictCompletion: true
+    checkError: true
+    commands:
+      - node "${project}/e2e/ui/common/export.mjs" before "${params.runDir}/downloads" "${assignmentDir}"
+  authorGroup:
+    action: webdriver:run
+    sessionID: localhost:${browserPort}
+    autoStart: false
+    browser: chrome
+    failureArtifacts: {directory: '${assignmentDir}/artifacts/builder'}
+    commands:
+      - page.goto("$params.baseURL")
+      - page.locator("input[type=file]").setInputFiles("${project}/e2e/regression/common/review.json")
+      - page.getByRole("button","Select step review").click()
+      - page.getByLabel("Assign to").selectOption("group")
+      - page.getByLabel("Assignee reference").fill("operations")
+      - page.getByRole("button","Export YAML").click()
+  publish:
+    action: exec:run
+    strictCompletion: true
+    checkError: true
+    commands:
+      - node "${project}/e2e/ui/common/export.mjs" publish "${params.runDir}/downloads" "${assignmentDir}"
+    extract:
+      - {key: hash, regExpr: 'fingerprint=([a-f0-9]{64})', required: true}
+    post:
+      authoredHash: $Data.hash
+  open:
+    action: run
+    request: '@../../../regression/common/assignment/open'
+    sharedState: true
+    failOnAssertion: true
+    params: {definition: '${assignmentDir}/authored.json'}
+  admittedDefinition:
+    action: dsunit:query
+    datastore: fluxor
+    SQL: SELECT LOWER(HEX(definition_hash)) AS fingerprint FROM workflow_run WHERE HEX(run_id)=HEX('${runID}')
+    expect: [{fingerprint: '$authoredHash'}]
+  reviewer:
+    action: webdriver:run
+    sessionID: localhost:${browserPort}
+    autoStart: false
+    browser: chrome
+    failureArtifacts: {directory: '${assignmentDir}/artifacts'}
+    commands:
+      - page.goto("${workflowURL}/../test/inbox.html?session=member")
+      - page.getByRole("button","review").click()
+      - page.getByLabel("Decision note").fill("Draft before removal")
+      - expect(page.getByRole("button","approve")).toBeEnabled()
+  revoke:
+    action: run
+    request: '@../../../regression/common/assignment/revoke'
+    failOnAssertion: true
+  staleForm:
+    action: webdriver:run
+    sessionID: localhost:${browserPort}
+    autoStart: false
+    browser: chrome
+    failureArtifacts: {directory: '${assignmentDir}/artifacts'}
+    commands:
+      - page.getByRole("button","approve").click()
+      - expect(page.getByRole("alert")).toContainText("workflow decision unavailable")
+      - expect(page.getByLabel("Decision note")).toHaveCount(0)
+      - expect(page.getByRole("button","Retry decision")).toHaveCount(0)
+      - page.getByRole("button","Back to assignments").click()
+      - expect(page.getByText("No active assignments.")).toBeVisible()
+  remainingMember:
+    action: webdriver:run
+    sessionID: localhost:${browserPort}
+    autoStart: false
+    browser: chrome
+    failureArtifacts: {directory: '${assignmentDir}/artifacts'}
+    commands:
+      - page.goto("${workflowURL}/../test/inbox.html?session=peer")
+      - page.getByRole("button","review").click()
+      - page.getByLabel("Decision note").fill("Reviewed as remaining group member")
+      - page.getByRole("button","approve").click()
+      - expect(page.getByText("Recorded approve.")).toBeVisible()
+      - page.getByLabel("Status").selectOption("completed")
+      - page.getByRole("button","review").click()
+      - page.getByRole("button","Visit history").click()
+      - expect(page.locator("section[aria-label='Visit history']")).toContainText("Reviewed as remaining group member")
+  finish:
+    action: run
+    request: '@../../../regression/common/assignment/finish'
+    failOnAssertion: true
+  defer:
+    host: {action: 'process:stop', input: '${assignmentDir}/host', signal: TERM}

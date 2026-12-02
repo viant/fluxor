@@ -1,0 +1,21 @@
+pipeline:
+  decide:
+    action: run
+    request: '@../call_tool'
+    failOnAssertion: true
+    params:
+      url: $workflowURL
+      token: fixture-assignment-peer
+      method: workflow_respond
+      args: {taskId: '$taskID', key: '$decisionKey', expectedStepVersion: '$version', reviewHash: '$reviewHash', outcome: approve}
+      expected: {result: {structuredContent: {taskId: '$taskID', runId: '$runID', outcome: approve, reviewedVersion: 2}}}
+  retry:
+    action: run
+    request: '@../call_tool'
+    failOnAssertion: true
+    params:
+      url: $workflowURL
+      token: fixture-assignment-peer
+      method: workflow_respond
+      args: {taskId: '$taskID', key: '$decisionKey', expectedStepVersion: '$version', reviewHash: '$reviewHash', outcome: approve}
+      expected: {result: {structuredContent: {taskId: '$taskID', runId: '$runID', outcome: approve, reviewedVersion: 2}}}

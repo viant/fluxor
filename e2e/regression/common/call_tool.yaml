@@ -1,0 +1,28 @@
+pipeline:
+  call:
+    action: http/runner:send
+    requests:
+      - URL: $params.url
+        Method: POST
+        Header:
+          Content-Type: [application/json]
+          Accept: [application/json]
+          Authorization: ['Bearer ${params.token}']
+          MCP-Protocol-Version: ['2026-07-28']
+          Mcp-Method: [tools/call]
+          Mcp-Name: [$params.method]
+        JSONBody:
+          jsonrpc: '2.0'
+          id: call
+          method: tools/call
+          params:
+            name: $params.method
+            arguments: $params.args
+            _meta:
+              io.modelcontextprotocol/protocolVersion: '2026-07-28'
+              io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
+        expect: {Code: 200, JSONBody: '$params.expected'}
+  capture:
+    action: nop
+    init:
+      toolReply: $AsMap($call.Responses[0].Body)

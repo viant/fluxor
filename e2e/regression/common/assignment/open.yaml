@@ -1,0 +1,66 @@
+init:
+  - {name: sourceDefinition, from: params.definition, value: '${caseDir}/definition.json'}
+pipeline:
+  hydrateDirectory:
+    action: exec:run
+    strictCompletion: true
+    checkError: true
+    commands:
+      - cp "${project}/e2e/regression/common/assignment/memberships.json" "${assignmentDir}/assignment-memberships.next" && mv "${assignmentDir}/assignment-memberships.next" "${assignmentDir}/assignment-memberships.json"
+  host:
+    action: run
+    request: '@../serve'
+    sharedState: true
+    params: {runDir: '$assignmentDir', revision: '$caseKey', definition: '$sourceDefinition'}
+  start:
+    action: run
+    request: '@../call_tool'
+    failOnAssertion: true
+    sharedState: true
+    params:
+      url: $workflowURL
+      token: fixture-assignment-reviewer
+      method: workflow_start
+      args: {uri: 'workflow://example/document-review', key: '$caseKey'}
+      expected: {result: {structuredContent: {status: running, version: 1}}}
+  admitted:
+    action: nop
+    init:
+      runID: $toolReply.result.structuredContent.id
+  enterReview:
+    action: run
+    request: '@../enter_visit'
+    failOnAssertion: true
+    params: {directory: '$assignmentDir', runID: '$runID', expectedStep: review, expectedVisit: 1}
+  peerInbox:
+    action: run
+    request: '@../call_tool'
+    failOnAssertion: true
+    sharedState: true
+    params:
+      url: $workflowURL
+      token: fixture-assignment-peer
+      method: workflow_list_assignments
+      args: {status: active}
+      expected: {result: {structuredContent: {'@length@tasks': 1, tasks: [{step: review, runId: '$runID'}]}}}
+  selected:
+    action: nop
+    init:
+      taskID: $toolReply.result.structuredContent.tasks[0].id
+  review:
+    action: run
+    request: '@../call_tool'
+    failOnAssertion: true
+    sharedState: true
+    params:
+      url: $workflowURL
+      token: fixture-assignment-peer
+      method: workflow_get_assignment
+      args: {id: '$taskID'}
+      expected: {result: {structuredContent: {step: review, status: active, stepVersion: 2, runId: '$runID'}}}
+  reviewed:
+    action: nop
+    init:
+      reviewHash: $toolReply.result.structuredContent.reviewHash
+      version: $toolReply.result.structuredContent.stepVersion
+      decisionKey: accept-review

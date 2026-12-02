@@ -1,0 +1,21 @@
+{
+  "account-assignments": {
+    "reviewer": [
+      {"kind": "group", "key": "operations"},
+      {"kind": "role", "key": "operations"},
+      {"kind": "role", "key": "observer"}
+    ],
+    "observer": [
+      {"kind": "group", "key": "operations"},
+      {"kind": "role", "key": "operations"},
+      {"kind": "role", "key": "observer"}
+    ]
+  },
+  "account-assignments-other": {
+    "observer": [
+      {"kind": "group", "key": "operations"},
+      {"kind": "role", "key": "operations"},
+      {"kind": "role", "key": "observer"}
+    ]
+  }
+}
