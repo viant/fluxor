@@ -198,6 +198,14 @@ func Run(ctx context.Context, uri, revision string, document []byte, scenario Sc
 			if err != nil {
 				return nil, err
 			}
+			result.Run, err = svc.Get(ctx, author, run.ID)
+			if err != nil {
+				return nil, err
+			}
+			if result.Run.Status == "failed" {
+				result.Path = append(result.Path, visit)
+				return result, nil
+			}
 			if !delivered || host.lastMessage == nil {
 				return nil, errors.New("preview message was not delivered")
 			}

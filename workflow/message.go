@@ -85,10 +85,6 @@ func queueEffect(data *dml.Data, lease *DispatchLease, kind string, payload []by
 }
 
 func (s *Service) deliverMessage(ctx context.Context, lease *DispatchLease) error {
-	channel, ok := s.host.(MessageChannel)
-	if !ok {
-		return errors.New("workflow message channel unavailable")
-	}
 	visit, err := s.loadEffect(ctx, lease, "message")
 	if err != nil {
 		return err
@@ -107,8 +103,16 @@ func (s *Service) deliverMessage(ctx context.Context, lease *DispatchLease) erro
 		return errors.New("workflow delivery differs from its pinned definition")
 	}
 	transition, err := s.effectTransition(ctx, visit, message.DeliveredOutcome)
+	if errors.Is(err, ErrDecisionInput) {
+		// The fixed delivery outcome cannot open another visit. No send has occurred.
+		return s.finishEffect(ctx, visit, "", nil, nil)
+	}
 	if err != nil {
 		return err
+	}
+	channel, ok := s.host.(MessageChannel)
+	if !ok {
+		return errors.New("workflow message channel unavailable")
 	}
 	sender := visit.principal()
 	delivery := MessageDelivery{Files: intent.Files, Sender: sender, RunID: lease.RunID, VisitID: lease.VisitID, DispatchID: lease.DispatchID, RunPolicy: row.RunPolicy, StepPolicy: *row.PolicyRef, Message: message}

@@ -4,7 +4,7 @@ package effectack
 
 // EffectackInput is the generated input scaffold for effectack.
 type EffectackInput struct {
-	Receipt      string             `parameter:"Receipt,kind=query,in=receipt,dataType=string,required=true"`
+	Receipt      string             `parameter:"Receipt,kind=query,in=receipt,dataType=string,required=false"`
 	Kind         string             `parameter:"Kind,kind=query,in=kind,dataType=string,required=true"`
 	ScopeHex     string             `parameter:"ScopeHex,kind=query,in=scopeHex,dataType=string,required=true"`
 	DispatchHex  string             `parameter:"DispatchHex,kind=query,in=dispatchHex,dataType=string,required=true"`

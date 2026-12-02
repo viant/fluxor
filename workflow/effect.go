@@ -79,7 +79,11 @@ func (s *Service) finishEffect(ctx context.Context, v *effectVisit, receipt stri
 		if err := effectack.NewEffectackHandlerQueueStatement(data, ack, &effectack.EffectackOutput{}); err != nil {
 			return err
 		}
-		if err := s.confirmEffect(ctx, data, v, "delivered", receipt); err != nil {
+		dispatchStatus := "delivered"
+		if receipt == "" {
+			dispatchStatus = "cancelled"
+		}
+		if err := s.confirmEffect(ctx, data, v, dispatchStatus, receipt); err != nil {
 			return err
 		}
 		runStatus, stepStatus, business := "running", "completed", ""
@@ -113,7 +117,11 @@ func (s *Service) finishEffect(ctx context.Context, v *effectVisit, receipt stri
 		}
 		source := transitionSource{scopeHex: scope, runHex: run, visitHex: visit, actorHex: hex.EncodeToString(r.OwnerSubject), owner: r.StartedBy, runPolicy: r.RunPolicy, stepPolicy: *r.PolicyRef, version: r.StateVersion, node: string(r.NodeId), previousState: string(r.BusinessState)}
 		if transition == nil {
-			event := &enterevent.EntereventInput{ScopeHex: scope, RunHex: run, VisitHex: visit, Sequence: r.StateVersion + 1, EventKind: "agent_failed", ActorHex: source.actorHex, Policy: source.stepPolicy}
+			eventKind := "agent_failed"
+			if l.Kind == "message" {
+				eventKind = "message_visit_limit"
+			}
+			event := &enterevent.EntereventInput{ScopeHex: scope, RunHex: run, VisitHex: visit, Sequence: r.StateVersion + 1, EventKind: eventKind, ActorHex: source.actorHex, Policy: source.stepPolicy}
 			return enterevent.NewEntereventHandlerQueueStatement(data, event, &enterevent.EntereventOutput{})
 		}
 		return source.queueSuccessor(data, transition.outcome, transition.edge, transition.next, transition.pin)
@@ -128,7 +136,11 @@ func (s *Service) confirmEffect(ctx context.Context, data *dml.Data, v *effectVi
 	if err != nil {
 		return err
 	}
-	if got.Status == nil || *got.Status != status || got.ReceiptRef == nil || *got.ReceiptRef != receipt || got.ClaimVersion != v.lease.Version || got.StateVersion != v.row.StateVersion || got.StepVersion != v.row.StepVersion || got.RunStatus != "waiting" || got.StepStatus != "waiting" {
+	receiptMatches := got.ReceiptRef == nil
+	if receipt != "" {
+		receiptMatches = got.ReceiptRef != nil && *got.ReceiptRef == receipt
+	}
+	if got.Status == nil || *got.Status != status || !receiptMatches || got.ClaimVersion != v.lease.Version || got.StateVersion != v.row.StateVersion || got.StepVersion != v.row.StepVersion || got.RunStatus != "waiting" || got.StepStatus != "waiting" {
 		return ErrLeaseLost
 	}
 	return nil

@@ -3,6 +3,7 @@ package preview
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -107,4 +108,14 @@ func TestReviewAgentDocument(t *testing.T) {
 	result = run()
 	require.Equal(t, "failed", result.Run.Status)
 	require.Nil(t, result.Pending)
+}
+
+func TestMessagePreviewAtVisitLimit(t *testing.T) {
+	document, err := os.ReadFile("../../e2e/regression/cases/020_message_visit_limit/definition.json")
+	require.NoError(t, err)
+	result, err := Run(t.Context(), "workflow://reminder", "1", document, Scenario{})
+	require.NoError(t, err)
+	require.Len(t, result.Path, 2)
+	require.NotNil(t, result.Path[0].Message)
+	require.EqualValues(t, []any{"failed", "repeat", "Review reminder", "notify", "", true}, []any{result.Run.Status, result.Path[0].Outcome, result.Path[0].Message.Body, result.Path[1].Step, result.Path[1].Outcome, result.Path[1].Message == nil})
 }

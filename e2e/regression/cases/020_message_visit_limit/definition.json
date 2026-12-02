@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1, "start": "notify",
+  "tasks": {
+    "notice": {"kind": "message", "outcomes": ["repeat", "finish"]},
+    "end": {"kind": "terminal"}
+  },
+  "steps": {
+    "notify": {
+      "task": "notice", "maxVisits": 2,
+      "message": {"recipient": "observer", "body": "Review reminder", "deliveredOutcome": "repeat"},
+      "transitions": {"repeat": {"to": "notify"}, "finish": {"to": "done"}}
+    },
+    "done": {"task": "end"}
+  }
+}

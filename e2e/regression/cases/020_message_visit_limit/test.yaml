@@ -1,0 +1,77 @@
+init:
+  runDir: $params.runDir
+  project: $params.project
+pipeline:
+  host:
+    action: run
+    request: '@../../common/serve'
+    sharedState: true
+    params:
+      runDir: $runDir
+      definition: ${project}/e2e/regression/cases/020_message_visit_limit/definition.json
+      revision: bounded-message
+  open:
+    action: run
+    request: '@../../common/open_notice'
+    sharedState: true
+    failOnAssertion: true
+    params: {startKey: bounded-notice}
+  firstDelivery:
+    action: run
+    request: '@../../common/enter_visit'
+    failOnAssertion: true
+    params: {directory: '$runDir', runID: '$runID', expectedStep: notify, expectedVisit: 1}
+  secondVisit:
+    action: run
+    request: '@../../common/enter_visit'
+    failOnAssertion: true
+    params: {directory: '$runDir', runID: '$runID', expectedStep: notify, expectedVisit: 2}
+  nextDelivery:
+    action: dsunit:query
+    datastore: fluxor
+    SQL: SELECT HEX(dispatch_id) AS id,dispatch_kind FROM workflow_dispatch WHERE HEX(run_id)=HEX('${runID}') AND status='ready'
+    expect:
+      - {dispatch_kind: message}
+    post:
+      lastDispatch: ${Records[0].id}
+  settleAndRetry:
+    action: exec:run
+    strictCompletion: true
+    checkError: true
+    commands:
+      - 'test "$("${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${lastDispatch}" -enter)" = true'
+      - 'test "$("${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${lastDispatch}" -enter)" = false'
+      - >-
+        test "$(sqlite3 "${runDir}/mailbox.db" "SELECT COUNT(*) || '|' || SUM(sends) FROM message WHERE dispatch IN (CAST(X'${effectHex}' AS TEXT),CAST(X'${lastDispatch}' AS TEXT))")" = '1|1'
+  terminal:
+    action: run
+    request: '@../../common/call_tool'
+    failOnAssertion: true
+    params:
+      url: $workflowURL
+      token: fixture-files
+      method: workflow_get_run
+      args: {id: '$runID'}
+      expected: {result: {structuredContent: {status: failed, version: 5}}}
+  verify:
+    action: dsunit:query
+    datastore: fluxor
+    SQL: |
+      SELECT s.visit_no AS visit,s.status AS step,d.status AS dispatch,
+             CASE WHEN d.receipt_ref IS NULL THEN 0 ELSE 1 END AS receipt,
+             CASE WHEN d.delivered_at IS NULL THEN 0 ELSE 1 END AS delivered,
+             CASE WHEN s.ended_at IS NULL OR r.ended_at IS NULL THEN 0 ELSE 1 END AS ended
+      FROM workflow_run r JOIN workflow_step_run s ON s.scope_id=r.scope_id AND s.run_id=r.run_id
+      JOIN workflow_dispatch d ON d.scope_id=s.scope_id AND d.run_id=s.run_id AND d.visit_id=s.visit_id
+      WHERE HEX(r.run_id)=HEX('${runID}') AND d.dispatch_kind='message' ORDER BY s.visit_no
+    expect:
+      - {visit: 1, step: completed, dispatch: delivered, receipt: 1, delivered: 1, ended: 1}
+      - {visit: 2, step: failed, dispatch: cancelled, receipt: 0, delivered: 0, ended: 1}
+  verifyFailure:
+    action: dsunit:query
+    datastore: fluxor
+    SQL: |
+      SELECT COUNT(*) AS events,SUM(CASE WHEN event_kind='message_visit_limit' THEN 1 ELSE 0 END) AS exhausted
+      FROM workflow_event WHERE HEX(run_id)=HEX('${runID}')
+    expect:
+      - {events: 5, exhausted: 1}
