@@ -1,0 +1,1 @@
+$dml.Execute("UPDATE workflow_task SET status='expired' WHERE scope_id=UNHEX(?) AND task_id=UNHEX(?) AND status='pending' AND expires_at<=CURRENT_TIMESTAMP AND expected_step_version=?", $Input.ScopeHex, $Input.TaskHex, $Input.StepVersion)

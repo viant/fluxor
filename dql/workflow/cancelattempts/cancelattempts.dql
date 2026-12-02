@@ -1,0 +1,13 @@
+#package('internal/workflow/cancelattempts')
+#setting($_ = $input_type('CancelattemptsInput'))
+#setting($_ = $output_type('CancelattemptsOutput'))
+#setting($_ = $case_format('lc'))
+#setting($_ = $route('/internal/workflow/cancelattempts','PUT'))
+#setting($_ = $internal(true))
+#setting($_ = $connector('workflow'))
+
+#define($_ = $ScopeHex<string>(query/scopeHex).Required())
+#define($_ = $RunHex<string>(query/runHex).Required())
+#define($_ = $Status<string>(output/status))
+
+$dml.Execute("UPDATE workflow_attempt SET status=CASE WHEN EXISTS (SELECT 1 FROM workflow_dispatch d WHERE d.scope_id=workflow_attempt.scope_id AND d.run_id=workflow_attempt.run_id AND d.visit_id=workflow_attempt.visit_id AND d.attempt_no=workflow_attempt.attempt_no AND d.status='reconcile') THEN 'reconcile' ELSE 'cancelled' END,finished_at=CASE WHEN EXISTS (SELECT 1 FROM workflow_dispatch d WHERE d.scope_id=workflow_attempt.scope_id AND d.run_id=workflow_attempt.run_id AND d.visit_id=workflow_attempt.visit_id AND d.attempt_no=workflow_attempt.attempt_no AND d.status='reconcile') THEN NULL ELSE CURRENT_TIMESTAMP END WHERE scope_id=UNHEX(?) AND run_id=UNHEX(?) AND status IN ('queued','running')", $Input.ScopeHex, $Input.RunHex)

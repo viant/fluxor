@@ -78,7 +78,16 @@ func (h workerHost) LookupAgent(ctx context.Context, req workflow.AgentExecution
 	result := &workflow.AgentResult{Status: "running", RunID: "run-" + req.DispatchID, TurnID: "turn-" + req.DispatchID}
 	if finished != 0 {
 		result.Status, result.Outcome = "completed", "ready"
-		result.Outputs = map[string]json.RawMessage{"summary": req.Inputs["subject"]}
+		if req.Outputs["draftDoc"] == "document" {
+			raw, err := json.Marshal(map[string]string{"target": "doc://fixture/" + req.DispatchID, "revision": "3"})
+			if err != nil {
+				return nil, err
+			}
+			result.Outputs = map[string]json.RawMessage{"draftDoc": raw}
+		}
+		if _, declared := req.Outputs["summary"]; declared {
+			result.Outputs = map[string]json.RawMessage{"summary": req.Inputs["subject"]}
+		}
 	}
 	return result, nil
 }
@@ -100,4 +109,29 @@ func (h workerHost) EnsureAgent(ctx context.Context, req workflow.AgentExecution
 		return nil, errors.New("simulated lost agent receipt")
 	}
 	return h.LookupAgent(ctx, req)
+}
+
+func (h workerHost) AuthorizeAgentInput(_ context.Context, a workflow.AgentInputAccess) (bool, error) {
+	return a.Principal.Scope == (workflow.Scope{Issuer: "fixture", Tenant: "tenant", Account: "account-b", Workspace: "workspace"}) &&
+		a.Owner == "reviewer" && a.Principal.Subject == a.Owner && a.RunPolicy == "review-team" && a.ValuePolicy == a.RunPolicy &&
+		a.ProducerPolicy == a.RunPolicy && a.ConsumerPolicy == a.RunPolicy && a.Executor.AgentURI == "agent://fixture/reviewer", nil
+}
+
+func (h workerHost) AdmitAgentAttachment(ctx context.Context, req workflow.AgentExecution, input workflow.AttachmentInput) (*workflow.AdmittedAttachment, error) {
+	if input.Port != "draftDoc" || input.Target != "doc://fixture/"+req.DispatchID || input.Kind != "document" || input.Revision != "3" || input.Visibility != "private" {
+		return nil, workflow.ErrAttachment
+	}
+	db, err := h.journal(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+	var finished int
+	if err = db.QueryRowContext(ctx, "SELECT finished FROM execution WHERE dispatch=?", req.DispatchID).Scan(&finished); err != nil {
+		return nil, err
+	}
+	if finished != 1 {
+		return nil, workflow.ErrAttachment
+	}
+	return &workflow.AdmittedAttachment{Kind: input.Kind, Target: input.Target, Revision: input.Revision, Owner: req.Executor.AgentURI, PolicyRef: req.StepPolicy, Fingerprint: sha256.Sum256([]byte("reviewed draft revision 3"))}, nil
 }

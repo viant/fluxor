@@ -1,0 +1,14 @@
+#package('internal/workflow/cancelrun')
+#setting($_ = $input_type('CancelrunInput'))
+#setting($_ = $output_type('CancelrunOutput'))
+#setting($_ = $case_format('lc'))
+#setting($_ = $route('/internal/workflow/cancelrun','PUT'))
+#setting($_ = $internal(true))
+#setting($_ = $connector('workflow'))
+
+#define($_ = $ScopeHex<string>(query/scopeHex).Required())
+#define($_ = $RunHex<string>(query/runHex).Required())
+#define($_ = $RunVersion<int>(query/runVersion).Required())
+#define($_ = $Status<string>(output/status))
+
+$dml.Execute("UPDATE workflow_run SET status='cancelled',state_version=state_version+1,ended_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE scope_id=UNHEX(?) AND run_id=UNHEX(?) AND status IN ('running','waiting') AND state_version=?", $Input.ScopeHex, $Input.RunHex, $Input.RunVersion)

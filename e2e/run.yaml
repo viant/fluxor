@@ -103,6 +103,7 @@ pipeline:
     mysql:
       when: $driver == 'mysql'
       action: exec:run
+      timeoutMs: 300000
       strictCompletion: true
       checkError: true
       commands:

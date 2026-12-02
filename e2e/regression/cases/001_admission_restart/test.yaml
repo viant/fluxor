@@ -29,7 +29,7 @@ pipeline:
           method: tools/call
           params:
             name: workflow_start
-            arguments: {uri: 'workflow://example/document-review', key: admission-1}
+            arguments: {uri: 'workflow://example/document-review', key: admission-1, expectedRevision: '1'}
             _meta:
               io.modelcontextprotocol/protocolVersion: '2026-07-28'
               io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
@@ -55,7 +55,7 @@ pipeline:
     sharedState: true
     params:
       runDir: $runDir
-      definition: $definition
+      definition: ${project}/e2e/regression/common/notice.json
       revision: '2'
   replay:
     action: http/runner:send
@@ -75,7 +75,7 @@ pipeline:
           method: tools/call
           params:
             name: workflow_start
-            arguments: {uri: 'workflow://example/document-review', key: admission-1}
+            arguments: {uri: 'workflow://example/document-review', key: admission-1, expectedRevision: '1'}
             _meta:
               io.modelcontextprotocol/protocolVersion: '2026-07-28'
               io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
@@ -190,6 +190,62 @@ pipeline:
             jsonrpc: '2.0'
             id: conflict
             error: {code: -32009}
+  staleRevision:
+    action: http/runner:send
+    requests:
+      - URL: $workflowURL
+        Method: POST
+        Header:
+          Content-Type: [application/json]
+          Accept: [application/json]
+          Authorization: ['Bearer fixture-account-a']
+          MCP-Protocol-Version: ['2026-07-28']
+          Mcp-Method: [tools/call]
+          Mcp-Name: [workflow_start]
+        JSONBody:
+          jsonrpc: '2.0'
+          id: staleRevision
+          method: tools/call
+          params:
+            name: workflow_start
+            arguments: {uri: 'workflow://example/document-review', key: admission-2, expectedRevision: '1'}
+            _meta:
+              io.modelcontextprotocol/protocolVersion: '2026-07-28'
+              io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
+        expect:
+          Code: 200
+          JSONBody:
+            jsonrpc: '2.0'
+            id: staleRevision
+            error: {code: -32009, message: 'published workflow does not match the requested revision or fingerprint'}
+  staleFingerprint:
+    action: http/runner:send
+    requests:
+      - URL: $workflowURL
+        Method: POST
+        Header:
+          Content-Type: [application/json]
+          Accept: [application/json]
+          Authorization: ['Bearer fixture-account-a']
+          MCP-Protocol-Version: ['2026-07-28']
+          Mcp-Method: [tools/call]
+          Mcp-Name: [workflow_start]
+        JSONBody:
+          jsonrpc: '2.0'
+          id: staleFingerprint
+          method: tools/call
+          params:
+            name: workflow_start
+            arguments: {uri: 'workflow://example/document-review', key: admission-2, expectedRevision: '2', expectedFingerprint: '$admittedRun.fingerprint'}
+            _meta:
+              io.modelcontextprotocol/protocolVersion: '2026-07-28'
+              io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
+        expect:
+          Code: 200
+          JSONBody:
+            jsonrpc: '2.0'
+            id: staleFingerprint
+            error: {code: -32009, message: 'published workflow does not match the requested revision or fingerprint'}
   newAdmission:
     action: http/runner:send
     requests:
@@ -208,7 +264,7 @@ pipeline:
           method: tools/call
           params:
             name: workflow_start
-            arguments: {uri: 'workflow://example/document-review', key: admission-2}
+            arguments: {uri: 'workflow://example/document-review', key: admission-2, expectedRevision: '2'}
             _meta:
               io.modelcontextprotocol/protocolVersion: '2026-07-28'
               io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
@@ -230,3 +286,17 @@ pipeline:
              (SELECT COUNT(*) FROM workflow_dispatch WHERE scope_id IN (SELECT scope_id FROM owned) AND status='ready' AND claim_version=0) AS ready
     expect:
       - {scopes: 1, runs: 2, visits: 2, events: 2, ready: 2}
+
+  persistedPins:
+    action: dsunit:query
+    datastore: fluxor
+    SQL: |
+      SELECT CAST(r.definition_revision AS CHAR) AS revision, CAST(v.node_id AS CHAR) AS firstStep,
+             CASE WHEN LOWER(HEX(r.definition_hash))='${admittedRun.fingerprint}' THEN 1 ELSE 0 END AS originalHash
+      FROM workflow_run r JOIN workflow_step_run v ON v.scope_id=r.scope_id AND v.run_id=r.run_id
+      JOIN workflow_scope s ON s.scope_id=r.scope_id
+      WHERE HEX(s.account_id)=HEX('account-a') AND HEX(r.start_key) IN (HEX('admission-1'),HEX('admission-2'))
+      ORDER BY r.definition_revision
+    expect:
+      - {revision: '1', firstStep: review, originalHash: 1}
+      - {revision: '2', firstStep: notify, originalHash: 0}

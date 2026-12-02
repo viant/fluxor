@@ -6,17 +6,38 @@ Fluxor is an embeddable Go workflow engine. AI Studio authors and publishes work
 
 Initialize an empty SQLite or MySQL 8 database with [Fluxor’s execution schema](schema/workflow.sql). Fluxor embeds this file as `schema.Workflow`. Studio preview, Datly transcription and the Endly suites all use it. Open the durable engine with `fluxor.Open(ctx, db, host)`, where `host` resolves published definitions and authorizes run and artifact reads. Close the service before closing the SQL pool. For SQLite, enable foreign keys on each connection. Use UTC for database sessions.
 
+Call `workflow_start` with `expectedRevision`, `expectedFingerprint`, or both to require an exact published workflow. A stale pin returns MCP conflict `-32009` before creating the run. An identical retry with the same start key returns the original run and its pin, including after a new revision becomes active.
+
 A worker can call `service.WorkNext(ctx, ttl)` to poll the shared queue or `service.WorkDispatch(ctx, scopeID, dispatchID, ttl)` for a serverless notification. For a human step, Fluxor opens the declared user, role or group assignment and puts the run into the waiting state. A terminal step completes the run. Each change commits with its dispatch receipt and history event.
+
+Set **Review timeout (seconds)** on a human step, or set `timeoutSeconds` in its YAML. Leaving it empty allows an indefinite wait. The database clock starts the deadline when the assignment opens. Late decisions are rejected immediately. The next polling worker closes the expired assignment and visit, marks the run failed, and records a single `task_expired` event. A serverless host using targeted dispatch notifications should also invoke `WorkNext` periodically to settle elapsed deadlines. Reviewers can see the deadline in the inbox and find the task under **Expired**.
 
 For a message step, configure the recipient account user, body and delivery outcome in the builder. An attachment port selects run inputs or outputs from the latest completed visit of a named step. Fluxor pins the ordered file bindings when it queues the message and checks sender and recipient access before delivery. The host implements `workflow.MessageChannel` with a receipt lookup and an idempotent send keyed by the dispatch ID. A replacement worker looks up the receipt before sending. Studio previews use a disposable mailbox.
 
 A host admitting an AI step supplies the exact agent revision and optional playbook revision and SHA-256 in `workflow.Revision.Executors`, keyed by step ID. Fluxor records these selections at admission and on the corresponding visit.
 
+An AI step can bind a run input by name or consume a typed output from an earlier step. For example, `inputsFromSteps: {draft: {step: prepare, port: summary}}` passes the `prepare` step’s `summary` output to the consuming agent as `draft`. Every route to the consuming step must pass through the producer. Fluxor pins the value and producing visit when it queues the consumer. The host implements `workflow.AgentInputAuthority` to authorize that private value for the pinned executor on each dispatch.
+
+An AI task can declare an output port as `document`, `attachment`, or `link`. For example, with `outputs: {draft: document}`, the executor returns `{"outputs":{"draft":{"target":"doc://design/brief","revision":"7"}}}` alongside its outcome and execution IDs. The host implements `workflow.AgentAttachmentAuthority` to authorize the pinned executor to attach the revision and to supply its digest, owner and policy. Visibility defaults to private. A human step can select this document with `reviewAttachments: [{step: prepare, port: draft}]`. An external link carries its URL without a revision or digest.
+
+
 Use `workflow_list_runs` to page through visible runs in the current workspace. It accepts an optional workflow URI and execution status. Use `workflow_get_run` to read the details of a selected run.
 
 A client can list its assignments with `workflow_list_assignments` and inspect the pinned outcomes with `workflow_get_assignment`. To submit an outcome, call `workflow_respond` with the task ID, review hash, expected step version and a request key. The host supplies direct human-interaction evidence through `HumanDecisionAuthority`. The decision, output attachments, successor visit and dispatch commit together. Repeat the same request to retrieve its receipt.
 
+On a human step, **Files to review** selects run attachment ports or output ports from earlier steps. Opening the task records each selected file’s identity and revision in the task-opened event. Assignment details show the references visible to the current reviewer. A decision requires access to every selected item and the same reviewed identities after a restart. To exercise this in a Studio preview, include a sample in the test parameters, for example `{"files":[{"port":"brief","name":"brief.pdf","revision":"r7","content":"draft seven"}]}`. Preview creates a disposable reference for that sample.
+
+Start and decision requests accept `kind` on each reference. A managed `document` or `attachment` requires the host to supply the revision and SHA-256. A `link` records the authorized URL. Reviewing a link identifies the address that was shown. Hosts classify references in `AdmittedAttachment.Kind`, which defaults to `attachment` for existing file providers.
+
 AI Studio’s **Test locally** tab runs a selected saved workflow in a disposable SQLite database. It displays the visited steps and lets the author try each available human outcome. The Studio test method also accepts a scenario such as `{"decisions":[{"step":"review","outcome":"approve"}]}`. Omitting decisions stops the preview at the first human wait.
+
+## Human review inbox
+
+Embed `WorkflowInbox` from `fluxor-ui` in a host authenticated as the reviewer. Its `callTool(name, args)` prop returns the runtime MCP result’s `structuredContent` and throws on error. Preserve the MCP error code on `error.code` so a revoked or superseded review refreshes from the server. Mount it with a React key that changes with the authenticated account and workspace. The inbox pages active and historical tasks, loads the selected review materials and records an outcome with the reviewed hash and step version. A retry after a lost response uses the same request key. A host that already lists notifications can embed `WorkflowAssignment` with `taskID`, `callTool` and `onDecision(receipt)` to open one task directly. Pass `openReference(reference)` to open a versioned document or file through the host’s artifact service.
+
+Use `workflow_get_step_run` with the `runId` and `visitId` from an assignment or decision receipt to inspect one visit. The host implements `workflow.StepHistoryAuthority` to authorize the visit and separately grant access to its decision outcome and note. Fluxor also checks current run access and filters each visit-bound reference through its artifact policy. The reviewer inbox opens this read from **Visit history** on a completed task. Hosts without a history authority return the same result as an unknown visit.
+
+Use `workflow_cancel` with `runId` and `expectedVersion` from the latest run read. The host grants the operation through `workflow.CancellationAuthority`. Cancellation closes pending tasks and visits, fences leased workers, and records one event at the new run version. Retrying the same version returns the committed receipt. Its `reconcile` list identifies previously claimed message or agent dispatches that may have reached their provider. Use those dispatch IDs with the provider to establish the external outcome. Fluxor stops issuing those dispatches and preserves their existing receipts and execution IDs.
 
 ## Workflow builder
 
@@ -24,7 +45,7 @@ AI Studio embeds `WorkflowBuilder` from `fluxor-ui`. The standalone editor uses 
 
 From `ui`, run `npm ci` and `npm run dev` to open the editor. **Load YAML** opens a version 1 workflow from a local `.yaml` or `.yml` file. **Export YAML** downloads the current graph, including its task bindings, transitions and layout. A file import edits the current draft. AI Studio saves the draft through its existing management action.
 
-Run `endly -r=ui` from `e2e` to build the editor and run its Chromium tests. The suite needs Node.js 22, npm, Python 3 and Chrome or Chromium. Set `CHROME_BIN` to select a browser executable. The suite starts Chromium with a temporary browser profile. The YAML case compares the downloaded file with the expected workflow and reopens it in the editor.
+Run `endly -r=ui` from `e2e` to build the editor and run its Chromium tests. The suite needs Node.js 22, npm, Python 3 and Chrome or Chromium. Set `CHROME_BIN` to select a browser executable. The suite starts headless Chromium with a temporary browser profile. Its review case builds a workflow from an empty editor, exports it, and starts that exact definition on the Fluxor runtime over MCP. It replaces the host, submits a human decision through the browser, retries a lost response, then runs a fresh worker to completion. The case compares the admitted fingerprint with the export and verifies the terminal state, decision count and drained queue through an independent SQL connection. The YAML case compares the downloaded file with the expected workflow and reopens it in the editor.
 
 ## Durable workflow end-to-end tests
 
@@ -34,10 +55,10 @@ Run the Platform v1 Endly runner from the `e2e` directory. The default suite pro
 cd e2e
 endly -r=run
 endly -r=run driver=sqlite
-endly -r=run -selector-mode=path -i=test_run_attachment_visibility driver=sqlite
+endly -r=run -selector-mode=path -i=test_run_review_rework driver=sqlite
 ```
 
-On Docker Desktop, set `DOCKER_HOST` to the active context’s socket if Endly cannot connect. The cases under `regression/cases` carry their own `test.yaml` and `dbsetup/fluxor` fixtures. They exercise the MCP host and check committed rows through an independent database connection. The human-dispatch case starts a review via MCP, delivers the notification to two fresh worker processes and verifies that the inbox contains one assignment. Go and Python 3 are required for the host and worker race.
+On Docker Desktop, set `DOCKER_HOST` to the active context’s socket if Endly cannot connect. The cases under `regression/cases` carry their own `test.yaml` and `dbsetup/fluxor` fixtures. They exercise the MCP host and check committed rows through an independent database connection. The human-dispatch case starts a review via MCP, delivers the notification to two fresh worker processes and verifies that the inbox contains one assignment. The rework case follows review → edit → review, rejects a second edit beyond the visit limit and approves the same pending task. It verifies all three decisions and their reviewed versions in SQL. Go and Python 3 are required for the host and worker race.
 
 ## Table of Contents
 

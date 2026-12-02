@@ -16,7 +16,7 @@ func NewEntereventHandlerQueueStatement(data any, input *EntereventInput, output
 	if !ok {
 		return fmt.Errorf("native buffered statement capability unavailable")
 	}
-	return capability.Execute("INSERT INTO workflow_event (scope_id,run_id,visit_id,sequence_no,event_kind,actor_subject,policy_ref,recorded_at) VALUES (UNHEX(?),UNHEX(?),UNHEX(?),?,?,UNHEX(?),?,CURRENT_TIMESTAMP)", input.ScopeHex, input.RunHex, input.VisitHex, input.Sequence, input.EventKind, input.ActorHex, input.Policy)
+	return capability.Execute("INSERT INTO workflow_event (scope_id,run_id,visit_id,sequence_no,event_kind,actor_subject,policy_ref,event_bytes,recorded_at) VALUES (UNHEX(?),UNHEX(?),UNHEX(NULLIF(?,'')),?,?,UNHEX(?),?,UNHEX(NULLIF(?,'')),CURRENT_TIMESTAMP)", input.ScopeHex, input.RunHex, input.VisitHex, input.Sequence, input.EventKind, input.ActorHex, input.Policy, input.EventHex)
 }
 
 type _NewEntereventHandlerStatement struct{}

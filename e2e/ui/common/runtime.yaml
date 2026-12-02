@@ -1,0 +1,24 @@
+init:
+  runDir: $params.runDir
+  project: $params.project
+pipeline:
+  buildHost:
+    action: exec:run
+    directory: $project
+    strictCompletion: true
+    checkError: true
+    commands:
+      - mkdir -m 700 "${runDir}"
+      - GOWORK=off go build -o "${runDir}/host" ./e2e/host
+      - ln -s "${params.dist}" "${runDir}/ui"
+  register:
+    action: dsunit:register
+    datastore: fluxor
+    config:
+      driver: sqlite
+      dsn: ${runDir}/workflow.db?_foreign_keys=on
+  schema:
+    action: dsunit:script
+    datastore: fluxor
+    scripts:
+      - URL: ${project}/schema/workflow.sql

@@ -51,24 +51,32 @@ func (d *Database) messageRequest(ctx context.Context, lease *DispatchLease, mes
 	}
 	intent := messageIntent{Message: message}
 	for _, port := range message.Attachments {
-		in := &messagefiles.MessagefilesInput{}
-		in.SetScopeID(lease.ScopeID)
-		in.SetRunID([]byte(lease.RunID))
-		in.SetPort([]byte(port.Port))
-		in.SetNodeHex(hexText(port.Step))
-		out, err := d.invoke(ctx, "GET", "messagefiles", in)
+		files, err := d.filesAtPort(ctx, lease, port)
 		if err != nil {
 			return nil, err
-		}
-		files := out.(*messagefiles.MessagefilesOutput).Files
-		if len(files) == 0 {
-			return nil, fmt.Errorf("%w: missing message attachment port %s", ErrAttachment, port.Port)
 		}
 		for _, file := range files {
 			intent.Files = append(intent.Files, MessageFileID{BindingID: string(file.BindingId), ValueID: string(file.ValueId)})
 		}
 	}
 	return json.Marshal(intent)
+}
+
+func (d *Database) filesAtPort(ctx context.Context, lease *DispatchLease, port OutputPort) ([]*messagefiles.File, error) {
+	in := &messagefiles.MessagefilesInput{}
+	in.SetScopeID(lease.ScopeID)
+	in.SetRunID([]byte(lease.RunID))
+	in.SetPort([]byte(port.Port))
+	in.SetNodeHex(hexText(port.Step))
+	out, err := d.invoke(ctx, "GET", "messagefiles", in)
+	if err != nil {
+		return nil, err
+	}
+	files := out.(*messagefiles.MessagefilesOutput).Files
+	if len(files) == 0 {
+		return nil, fmt.Errorf("%w: missing attachment port %s", ErrAttachment, port.Port)
+	}
+	return files, nil
 }
 
 func queueEffect(data *dml.Data, lease *DispatchLease, kind string, payload []byte) error {
@@ -134,7 +142,7 @@ func (s *Service) messageAttachments(ctx context.Context, sender Principal, runI
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.references(ctx, p, row.ScopeId, row.RunId, access)
+		refs, err := s.references(ctx, p, row.ScopeId, row.RunId, "", access, nil)
 		if err != nil {
 			return nil, err
 		}

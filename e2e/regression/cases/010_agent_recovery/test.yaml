@@ -107,7 +107,7 @@ pipeline:
     checkError: true
     commands:
       - >-
-        python3 "${project}/e2e/regression/cases/010_agent_recovery/finish_agent.py" "${runDir}/agent.db" "${effectHex}"
+        python3 "${project}/e2e/regression/cases/010_agent_recovery/finish_agent.py" "${runDir}/agent.db" "${effectHex}" subject
       - sleep 2
       - 'test "$("${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${effectHex}" -enter)" = true'
       - 'test "$("${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${effectHex}" -enter)" = false'
@@ -138,6 +138,62 @@ pipeline:
     checkError: true
     commands:
       - 'test "$("${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${nextHex}" -enter)" = true'
+  reviewDispatch:
+    action: dsunit:query
+    datastore: fluxor
+    SQL: |
+      SELECT HEX(d.dispatch_id) AS effectHex, d.status
+      FROM workflow_dispatch d JOIN workflow_step_run s
+        ON s.scope_id=d.scope_id AND s.run_id=d.run_id AND s.visit_id=d.visit_id
+      WHERE d.scope_id=X'${scopeHex}' AND HEX(d.run_id)=HEX('${runID}')
+        AND HEX(s.node_id)=HEX('review') AND d.dispatch_kind='agent'
+    expect:
+      - {status: ready}
+    post:
+      reviewHex: ${Records[0].effectHex}
+  consumeOutput:
+    action: exec:run
+    strictCompletion: true
+    checkError: true
+    commands:
+      - 'test "$("${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${reviewHex}" -enter)" = true'
+      - python3 "${project}/e2e/regression/cases/010_agent_recovery/finish_agent.py" "${runDir}/agent.db" "${reviewHex}" draft
+  makePollDue:
+    action: dsunit:sql
+    datastore: fluxor
+    SQL:
+      - UPDATE workflow_dispatch SET available_at=CURRENT_TIMESTAMP WHERE scope_id=X'${scopeHex}' AND dispatch_id=X'${reviewHex}' AND status='ready'
+  confirmReview:
+    action: exec:run
+    strictCompletion: true
+    checkError: true
+    commands:
+      - 'test "$("${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${reviewHex}" -enter)" = true'
+  draftDocument:
+    action: dsunit:query
+    datastore: fluxor
+    SQL: |
+      SELECT v.value_kind,v.visibility,HEX(v.target_revision) AS revision, LENGTH(v.target_hash) AS digestBytes,
+             HEX(v.owner_subject) AS owner, v.policy_ref, a.status AS attempt
+      FROM workflow_value v JOIN workflow_value_binding b ON b.scope_id=v.scope_id AND b.run_id=v.run_id AND b.value_id=v.value_id
+      JOIN workflow_attempt a ON a.scope_id=v.scope_id AND a.run_id=v.run_id AND a.visit_id=b.visit_id
+      WHERE v.scope_id=X'${scopeHex}' AND HEX(v.run_id)=HEX('${runID}') AND HEX(b.port_name)=HEX('draftDoc')
+    expect:
+      - {value_kind: document, visibility: private, revision: '33', digestBytes: 32, owner: '6167656E743A2F2F666978747572652F7265766965776572', policy_ref: review-team, attempt: completed}
+  terminalDispatch:
+    action: dsunit:query
+    datastore: fluxor
+    SQL: SELECT HEX(dispatch_id) AS terminalHex, status FROM workflow_dispatch WHERE scope_id=X'${scopeHex}' AND HEX(run_id)=HEX('${runID}') AND status='ready'
+    expect:
+      - {status: ready}
+    post:
+      terminalHex: ${Records[0].terminalHex}
+  finishRun:
+    action: exec:run
+    strictCompletion: true
+    checkError: true
+    commands:
+      - 'test "$("${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${terminalHex}" -enter)" = true'
   completed:
     action: http/runner:send
     requests:
@@ -167,5 +223,5 @@ pipeline:
             result:
               structuredContent:
                 status: completed
-                version: 4
-                businessState: prepared
+                version: 6
+                businessState: reviewed

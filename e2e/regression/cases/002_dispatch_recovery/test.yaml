@@ -17,14 +17,41 @@ pipeline:
     action: exec:run
     strictCompletion: true
     checkError: true
-    timeoutMs: 30000
+    timeoutMs: 150000
     commands:
-      - python3 "${project}/e2e/regression/cases/002_dispatch_recovery/workers.py" "${runDir}" "${scopeHex}" "${dispatchHex}"
+      - python3 "${project}/e2e/regression/cases/002_dispatch_recovery/workers.py" "${runDir}" "${scopeHex}" "${dispatchHex}" 1
+  firstLease:
+    action: dsunit:query
+    datastore: fluxor
+    SQL: |
+      SELECT HEX(lease_token) AS tokenHex, claim_version AS version,
+             CASE WHEN lease_until>CURRENT_TIMESTAMP THEN 1 ELSE 0 END AS active
+      FROM workflow_dispatch WHERE scope_id=X'${scopeHex}' AND dispatch_id=X'${dispatchHex}'
+    expect:
+      - {version: 1, active: 1}
+    post:
+      firstTokenHex: ${Records[0].tokenHex}
+  expireFirstLease:
+    action: dsunit:sql
+    datastore: fluxor
+    SQL:
+      - |
+        UPDATE workflow_dispatch SET lease_until=CURRENT_TIMESTAMP
+        WHERE scope_id=X'${scopeHex}' AND dispatch_id=X'${dispatchHex}'
+          AND status='leased' AND claim_version=1 AND HEX(lease_token)='${firstTokenHex}'
+  replacementWorkers:
+    action: exec:run
+    strictCompletion: true
+    checkError: true
+    timeoutMs: 150000
+    commands:
+      - python3 "${project}/e2e/regression/cases/002_dispatch_recovery/workers.py" "${runDir}" "${scopeHex}" "${dispatchHex}" 2
   after:
     action: dsunit:query
     datastore: fluxor
     SQL: |
-      SELECT status, claim_version AS version, LENGTH(lease_token) AS tokenLength
+      SELECT status, claim_version AS version, LENGTH(lease_token) AS tokenLength,
+             CASE WHEN HEX(lease_token)<>'${firstTokenHex}' THEN 1 ELSE 0 END AS rotated
       FROM workflow_dispatch WHERE scope_id=X'${scopeHex}' AND dispatch_id=X'${dispatchHex}'
     expect:
-      - {status: leased, version: 2, tokenLength: 36}
+      - {status: leased, version: 2, tokenLength: 36, rotated: 1}

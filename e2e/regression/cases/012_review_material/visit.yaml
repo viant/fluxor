@@ -1,0 +1,43 @@
+init:
+  - name: method
+    from: params.method
+    value: workflow_get_step_run
+  - name: args
+    from: params.args
+    value: {runId: '$params.run', visitId: '$params.visit'}
+pipeline:
+  read:
+    action: http/runner:send
+    requests:
+      - URL: $params.url
+        Method: POST
+        Header:
+          Content-Type: [application/json]
+          Accept: [application/json]
+          Authorization: ['Bearer ${params.token}']
+          MCP-Protocol-Version: ['2026-07-28']
+          Mcp-Method: [tools/call]
+          Mcp-Name: [$method]
+        JSONBody:
+          jsonrpc: '2.0'
+          id: visit
+          method: tools/call
+          params:
+            name: $method
+            arguments: $args
+            _meta:
+              io.modelcontextprotocol/protocolVersion: '2026-07-28'
+              io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
+        expect: {Code: 200, JSONBody: '$params.expected'}
+  decoded:
+    action: nop
+    init:
+      reply: $AsMap($read.Responses[0].Body)
+  checkPrivateNote:
+    when: $params.hideNote = true && $IsDefined('reply.result.structuredContent.note')
+    action: workflow:fail
+    message: Observer received the private reviewer note.
+  checkPrivateOutcome:
+    when: $params.hideOutcome = true && $IsDefined('reply.result.structuredContent.outcome')
+    action: workflow:fail
+    message: Delegated caller received the private human outcome.

@@ -33,8 +33,9 @@ func (h *messageTestHost) EnsureMessage(context.Context, MessageDelivery) (strin
 	return h.receipt, nil
 }
 
+const messageTestGraph = `{"schemaVersion":1,"start":"notify","tasks":{"notice":{"kind":"message","outcomes":["sent"]},"finish":{"kind":"terminal"}},"steps":{"notify":{"task":"notice","message":{"recipient":"reader","body":"Review complete"},"transitions":{"sent":{"to":"done","businessState":"notified"}}},"done":{"task":"finish"}}}`
+
 func TestMessageReconciliation(t *testing.T) {
-	const document = `{"schemaVersion":1,"start":"notify","tasks":{"notice":{"kind":"message","outcomes":["sent"]},"finish":{"kind":"terminal"}},"steps":{"notify":{"task":"notice","message":{"recipient":"reader","body":"Review complete"},"transitions":{"sent":{"to":"done","businessState":"notified"}}},"done":{"task":"finish"}}}`
 	type snapshot struct {
 		Run, Visit, Delivery   string
 		Version, Visits, Sends int
@@ -57,7 +58,7 @@ func TestMessageReconciliation(t *testing.T) {
 			store, err := NewDatabase(ctx, db)
 			require.NoError(t, err)
 			defer store.Close(ctx)
-			host := &messageTestHost{decisionTestHost: decisionTestHost{document: []byte(document)}}
+			host := &messageTestHost{decisionTestHost: decisionTestHost{document: []byte(messageTestGraph)}}
 			svc, err := NewService(store, host)
 			require.NoError(t, err)
 			p := Principal{Scope: Scope{"issuer", "tenant", "account", "workspace"}, Subject: "author"}

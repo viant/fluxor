@@ -4,6 +4,10 @@ package messagefiles
 
 // File is generated canonical view metadata for messagefiles.
 type File struct {
-	BindingId []byte `json:"bindingId" sqlx:"binding_id,required=true,primaryKey=true"`
-	ValueId   []byte `json:"valueId" refKey:"scope_id,run_id,value_id" sqlx:"value_id,refTable=workflow_value,refColumn=value_id,required=true"`
+	BindingId      []byte  `json:"bindingId" sqlx:"binding_id,required=true,primaryKey=true"`
+	ValueId        []byte  `json:"valueId" refKey:"scope_id,run_id,value_id" sqlx:"value_id,refTable=workflow_value,refColumn=value_id,required=true"`
+	ValueKind      string  `json:"valueKind" sqlx:"value_kind"`
+	TargetRef      *string `json:"targetRef" sqlx:"target_ref"`
+	TargetRevision []byte  `json:"targetRevision" sqlx:"target_revision"`
+	TargetHash     []byte  `json:"targetHash" sqlx:"target_hash"`
 }

@@ -1,0 +1,19 @@
+#package('internal/workflow/stephistory')
+#setting($_ = $input_type('StephistoryInput'))
+#setting($_ = $output_type('StephistoryOutput'))
+#setting($_ = $case_format('lc'))
+#setting($_ = $route('/internal/workflow/stephistory','GET'))
+#setting($_ = $internal(true))
+#setting($_ = $connector('workflow'))
+
+#define($_ = $ScopeID<[]byte>(query/scopeId).Required())
+#define($_ = $RunID<[]byte>(query/runId).Required())
+#define($_ = $VisitID<[]byte>(query/visitId).Required())
+#define($_ = $Visits<[]*Visit>(output/view))
+
+SELECT v.*, type(v,'Visit'), CAST(v.node_id AS []byte), CAST(v.owner_subject AS []byte),
+       CAST(v.visit_no AS int), CAST(v.step_version AS int), CAST(v.status AS string),
+       CAST(v.run_policy AS string), CAST(v.step_policy AS string), CAST(v.decision_policy AS string),
+       CAST(v.decision_actor AS []byte), CAST(v.outcome_key AS []byte), CAST(v.response_bytes AS []byte),
+       CAST(v.created AS string), CAST(v.ended AS string)
+FROM (${embed:sql/visit.sql}) v

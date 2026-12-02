@@ -46,6 +46,17 @@ func (input *OutputfileInput) SetVisitHex(value string) {
 	input.Has.VisitHex = true
 }
 
+func (input *OutputfileInput) SetKind(value string) {
+	if input == nil {
+		return
+	}
+	input.Kind = value
+	if input.Has == nil {
+		input.Has = &OutputfileInputHas{}
+	}
+	input.Has.Kind = true
+}
+
 func (input *OutputfileInput) SetVisibility(value string) {
 	if input == nil {
 		return

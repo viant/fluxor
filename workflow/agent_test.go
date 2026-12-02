@@ -38,9 +38,13 @@ func (h *executionTestHost) EnsureAgent(_ context.Context, req AgentExecution) (
 	return h.remote, nil
 }
 
-func TestRecoverAgentAttempt(t *testing.T) {
+func testExecutionHost() *executionTestHost {
 	const doc = `{"schemaVersion":1,"start":"draft","tasks":{"prepare":{"kind":"ai","outputs":{"review":"object"},"outcomes":["ready"]},"finish":{"kind":"terminal"}},"steps":{"draft":{"task":"prepare","performer":{"kind":"agent","ref":"agent://reviewer","playbook":"playbook://review"},"inputs":{"subject":"title"},"transitions":{"ready":{"to":"done","businessState":"prepared"}}},"done":{"task":"finish"}}}`
 	pin := ExecutorPin{AgentURI: "agent://reviewer", AgentRevision: "agent-1", PlaybookURI: "playbook://review", PlaybookRevision: "p1", PlaybookHash: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+	return &executionTestHost{pinnedTestHost: pinnedTestHost{decisionTestHost: decisionTestHost{document: []byte(doc)}, pins: map[string]ExecutorPin{"draft": pin}}}
+}
+
+func TestRecoverAgentAttempt(t *testing.T) {
 	for _, tc := range []struct {
 		name, outcome, payload, remoteStatus, wantStatus, code string
 		values                                                 int
@@ -60,7 +64,8 @@ func TestRecoverAgentAttempt(t *testing.T) {
 			store, err := NewDatabase(ctx, db)
 			require.NoError(t, err)
 			defer store.Close(ctx)
-			host := &executionTestHost{pinnedTestHost: pinnedTestHost{decisionTestHost: decisionTestHost{document: []byte(doc)}, pins: map[string]ExecutorPin{"draft": pin}}, loseResponse: true}
+			host := testExecutionHost()
+			host.loseResponse = true
 			service, err := NewService(store, host)
 			require.NoError(t, err)
 			p := Principal{Subject: "alice", Scope: Scope{"issuer", "tenant", "account", "workspace"}}
@@ -84,7 +89,7 @@ func TestRecoverAgentAttempt(t *testing.T) {
 			require.NoError(t, db.QueryRow("SELECT a.status,a.agent_run_id,a.turn_id,d.status,(SELECT COUNT(*) FROM workflow_task) FROM workflow_attempt a JOIN workflow_dispatch d ON d.visit_id=a.visit_id AND d.attempt_no=a.attempt_no").Scan(&attempt, &remoteRun, &remoteTurn, &outbox, &tasks))
 			assert.EqualValues(t, []any{"running", "remote-run", "remote-turn", "ready", 0}, []any{attempt, remoteRun, remoteTurn, outbox, tasks})
 			assert.EqualValues(t, map[string]json.RawMessage{"subject": json.RawMessage(`"test"`)}, host.observed.Inputs)
-			assert.EqualValues(t, pin, host.observed.Executor)
+			assert.EqualValues(t, host.pins["draft"], host.observed.Executor)
 			assert.EqualValues(t, p, host.observed.Principal)
 			require.NotEmpty(t, host.observed.DispatchID)
 			host.remote.Status, host.remote.Outcome = tc.remoteStatus, tc.outcome

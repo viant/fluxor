@@ -1,0 +1,13 @@
+#package('internal/workflow/canceltasks')
+#setting($_ = $input_type('CanceltasksInput'))
+#setting($_ = $output_type('CanceltasksOutput'))
+#setting($_ = $case_format('lc'))
+#setting($_ = $route('/internal/workflow/canceltasks','PUT'))
+#setting($_ = $internal(true))
+#setting($_ = $connector('workflow'))
+
+#define($_ = $ScopeHex<string>(query/scopeHex).Required())
+#define($_ = $RunHex<string>(query/runHex).Required())
+#define($_ = $Status<string>(output/status))
+
+$dml.Execute("UPDATE workflow_task SET status='cancelled' WHERE scope_id=UNHEX(?) AND run_id=UNHEX(?) AND status='pending'", $Input.ScopeHex, $Input.RunHex)

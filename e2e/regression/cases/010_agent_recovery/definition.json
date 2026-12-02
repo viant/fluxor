@@ -1,9 +1,11 @@
 {
   "schemaVersion":1, "start":"draft",
-  "tasks":{"prepare":{"kind":"ai","outcomes":["ready"],"outputs":{"summary":"string"}},"finish":{"kind":"terminal"}},
+  "tasks":{"prepare":{"kind":"ai","outcomes":["ready"],"outputs":{"summary":"string"}},"review":{"kind":"ai","outcomes":["ready"],"outputs":{"draftDoc":"document"}},"finish":{"kind":"terminal"}},
   "steps":{
     "draft":{"task":"prepare","performer":{"kind":"agent","ref":"agent://fixture/reviewer","playbook":"playbook://fixture/review"},
-      "inputs":{"subject":"title"},"transitions":{"ready":{"to":"done","businessState":"prepared"}}},
+      "inputs":{"subject":"title"},"transitions":{"ready":{"to":"review","businessState":"prepared"}}},
+    "review":{"task":"review","performer":{"kind":"agent","ref":"agent://fixture/reviewer","playbook":"playbook://fixture/review"},
+      "inputsFromSteps":{"draft":{"step":"draft","port":"summary"}},"transitions":{"ready":{"to":"done","businessState":"reviewed"}}},
     "done":{"task":"finish"}
   }
 }

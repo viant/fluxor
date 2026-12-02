@@ -8,7 +8,7 @@ cd "$root"
 export GOWORK=off
 sqlite3 "$work/schema.db" < schema/workflow.sql
 go build -o "$work/fluxor-datly" ./cmd/fluxor-datly
-for task in get:findscope get:run get:runlist get:bindings get:assignments post:scope post:start get:ready get:candidate put:claim get:lease get:entry put:deliver put:enterstep put:enterrun put:opentask put:enterevent get:review get:visitcount put:decide put:closetask put:closestep put:resumerun put:nextvisit put:enqueue put:transitionevent put:outputfile put:outputslot put:sendintent put:effectack put:pollagent put:beginattempt put:recordattempt put:outputjson get:messagefiles; do
+for task in get:findscope get:run get:runlist get:stephistory get:bindings get:assignments post:scope post:start get:ready get:duetask put:expiretask get:candidate put:claim get:lease get:entry put:deliver put:enterstep put:enterrun put:opentask put:enterevent get:review get:visitcount put:decide put:closetask put:closestep put:resumerun put:nextvisit put:enqueue put:transitionevent put:outputfile put:outputslot put:sendintent put:effectack put:pollagent put:beginattempt put:recordattempt put:outputjson get:messagefiles get:agentinput get:cancelstate put:cancelrun put:cancelwork put:canceltasks put:cancelvisits put:cancelattempts; do
   set -- -schema -connector workflow -driver sqlite3 -dsn "$work/schema.db"
   # A standalone buffered statement declares its typed inputs directly.
   case "$task" in put:*) set -- ;; esac

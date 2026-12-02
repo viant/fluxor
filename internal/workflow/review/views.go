@@ -4,12 +4,15 @@ package review
 
 // Review is generated canonical view metadata for review.
 type Review struct {
+	Expires               string `json:"expires" sqlx:"expires"`
+	StoredTaskStatus      string `json:"storedTaskStatus" sqlx:"status|stored_task_status,required=true"`
 	RunId                 []byte `json:"runId" refKey:"scope_id,run_id,visit_id" sqlx:"run_id,refTable=workflow_step_run,refColumn=run_id,required=true"`
 	VisitId               []byte `json:"visitId" refKey:"scope_id,run_id,visit_id" sqlx:"visit_id,refTable=workflow_step_run,refColumn=visit_id,required=true"`
 	TaskStatus            string `json:"taskStatus" sqlx:"task_status"`
 	AssigneeKind          string `json:"assigneeKind" sqlx:"assignee_kind,required=true"`
 	AssigneeKey           []byte `json:"assigneeKey" sqlx:"assignee_key,required=true"`
 	ReviewHash            []byte `json:"reviewHash" sqlx:"review_hash,required=true"`
+	ReviewBytes           []byte `json:"reviewBytes" sqlx:"review_bytes"`
 	ExpectedStepVersion   int    `json:"expectedStepVersion" sqlx:"expected_step_version,required=true"`
 	StepStatus            string `json:"stepStatus" sqlx:"step_status"`
 	StepVersion           int    `json:"stepVersion" sqlx:"step_version"`
@@ -26,6 +29,10 @@ type Review struct {
 	DefinitionHash        []byte `json:"definitionHash" sqlx:"definition_hash"`
 	CheckpointBytes       []byte `json:"checkpointBytes" sqlx:"checkpoint_bytes"`
 	StartedBy             []byte `json:"startedBy" sqlx:"started_by"`
+	VisitOwner            []byte `json:"visitOwner" sqlx:"visit_owner"`
+	DecisionPolicy        string `json:"decisionPolicy" sqlx:"decision_policy"`
+	DecisionActor         []byte `json:"decisionActor" sqlx:"decision_actor"`
+	DecidedOutcome        []byte `json:"decidedOutcome" sqlx:"decided_outcome"`
 	ReceiptHash           string `json:"receiptHash" sqlx:"receipt_hash"`
 	ReceiptActor          string `json:"receiptActor" sqlx:"receipt_actor"`
 }

@@ -71,7 +71,7 @@ func (s *Service) effectTransition(ctx context.Context, v *effectVisit, outcome 
 	return &effectTransition{outcome: outcome, edge: edge, next: next, pin: pin}, nil
 }
 
-func (s *Service) finishEffect(ctx context.Context, v *effectVisit, receipt string, transition *effectTransition, agent *AgentResult) error {
+func (s *Service) finishEffect(ctx context.Context, v *effectVisit, receipt string, transition *effectTransition, agent *agentCompletion) error {
 	return s.db.write(ctx, func(data *dml.Data) error {
 		r, l := v.row, v.lease
 		scope, run, visit := hex.EncodeToString(l.ScopeID), hexText(l.RunID), hexText(l.VisitID)

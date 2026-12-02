@@ -16,7 +16,7 @@ func NewOpentaskHandlerQueueStatement(data any, input *OpentaskInput, output *Op
 	if !ok {
 		return fmt.Errorf("native buffered statement capability unavailable")
 	}
-	return capability.Execute("INSERT INTO workflow_task (scope_id,run_id,visit_id,task_id,assignee_kind,assignee_key,status,review_hash,expected_step_version,opened_at) VALUES (UNHEX(?),UNHEX(?),UNHEX(?),UNHEX(?),?,UNHEX(?),'pending',UNHEX(?),?,CURRENT_TIMESTAMP)", input.ScopeHex, input.RunHex, input.VisitHex, input.TaskHex, input.AssigneeKind, input.AssigneeHex, input.ReviewHex, input.StepVersion)
+	return capability.Execute("INSERT INTO workflow_task (scope_id,run_id,visit_id,task_id,assignee_kind,assignee_key,status,review_hash,expected_step_version,opened_at,expires_at) VALUES (UNHEX(?),UNHEX(?),UNHEX(?),UNHEX(?),?,UNHEX(?),'pending',UNHEX(?),?,?,NULLIF(?,''))", input.ScopeHex, input.RunHex, input.VisitHex, input.TaskHex, input.AssigneeKind, input.AssigneeHex, input.ReviewHex, input.StepVersion, input.OpenedAt, input.ExpiresAt)
 }
 
 type _NewOpentaskHandlerStatement struct{}

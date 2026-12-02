@@ -1,0 +1,13 @@
+#package('internal/workflow/cancelwork')
+#setting($_ = $input_type('CancelworkInput'))
+#setting($_ = $output_type('CancelworkOutput'))
+#setting($_ = $case_format('lc'))
+#setting($_ = $route('/internal/workflow/cancelwork','PUT'))
+#setting($_ = $internal(true))
+#setting($_ = $connector('workflow'))
+
+#define($_ = $ScopeHex<string>(query/scopeHex).Required())
+#define($_ = $RunHex<string>(query/runHex).Required())
+#define($_ = $Status<string>(output/status))
+
+$dml.Execute("UPDATE workflow_dispatch SET status=CASE WHEN dispatch_kind IN ('agent','message') AND claim_version>0 THEN 'reconcile' ELSE 'cancelled' END,lease_token=NULL,lease_until=NULL WHERE scope_id=UNHEX(?) AND run_id=UNHEX(?) AND status IN ('ready','leased')", $Input.ScopeHex, $Input.RunHex)

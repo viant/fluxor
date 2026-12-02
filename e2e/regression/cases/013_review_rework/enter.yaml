@@ -1,0 +1,19 @@
+pipeline:
+  dispatch:
+    action: dsunit:query
+    datastore: fluxor
+    SQL: |
+      SELECT HEX(d.scope_id) AS scopeHex, HEX(d.dispatch_id) AS dispatchHex, CAST(s.node_id AS CHAR) AS step, s.visit_no AS visit
+      FROM workflow_dispatch d JOIN workflow_step_run s ON s.scope_id=d.scope_id AND s.run_id=d.run_id AND s.visit_id=d.visit_id
+      WHERE HEX(d.run_id)=HEX('${params.runID}') AND d.status='ready'
+    expect:
+      - {step: '$params.expectedStep', visit: '$params.expectedVisit'}
+    post:
+      scopeHex: ${Records[0].scopeHex}
+      dispatchHex: ${Records[0].dispatchHex}
+  execute:
+    action: exec:run
+    strictCompletion: true
+    checkError: true
+    commands:
+      - 'test "$("${params.directory}/host" -dir "${params.directory}" -claim 60s -scope "${scopeHex}" -dispatch "${dispatchHex}" -enter)" = true'

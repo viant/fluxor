@@ -34,8 +34,9 @@ func (decisionTestHost) AuthorizeHumanDecision(context.Context, Principal, TaskA
 	return true, nil
 }
 
+const decisionTestGraph = `{"schemaVersion":1,"start":"review","tasks":{"review":{"kind":"human","outcomes":["accept","reject"]},"finish":{"kind":"terminal"}},"steps":{"review":{"task":"review","performer":{"kind":"user","ref":"reviewer"},"transitions":{"accept":{"to":"accepted"},"reject":{"to":"rejected"}}},"accepted":{"task":"finish"},"rejected":{"task":"finish"}}}`
+
 func TestDecisionTransaction(t *testing.T) {
-	const graph = `{"schemaVersion":1,"start":"review","tasks":{"review":{"kind":"human","outcomes":["accept","reject"]},"finish":{"kind":"terminal"}},"steps":{"review":{"task":"review","performer":{"kind":"user","ref":"reviewer"},"transitions":{"accept":{"to":"accepted"},"reject":{"to":"rejected"}}},"accepted":{"task":"finish"},"rejected":{"task":"finish"}}}`
 	for _, scenario := range []string{"expiry", "event failure", "concurrent reviewers"} {
 		t.Run(scenario, func(t *testing.T) {
 			ctx := context.Background()
@@ -47,7 +48,7 @@ func TestDecisionTransaction(t *testing.T) {
 			store, err := NewDatabase(ctx, db)
 			require.NoError(t, err)
 			defer store.Close(ctx)
-			service, err := NewService(store, decisionTestHost{document: []byte(graph)})
+			service, err := NewService(store, decisionTestHost{document: []byte(decisionTestGraph)})
 			require.NoError(t, err)
 			p := Principal{Subject: "reviewer", Scope: Scope{"authority", "tenant", "account", "workspace"}}
 			_, err = service.Start(ctx, p, StartRequest{URI: "workflow://review", Key: "start"})

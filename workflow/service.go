@@ -18,9 +18,10 @@ import (
 
 var (
 	// Hosts return ErrRunDenied when current policy hides a run. Other errors abort the read.
-	ErrRunDenied     = errors.New("workflow run access denied")
-	ErrRunNotFound   = errors.New("workflow run not found")
-	ErrStartConflict = errors.New("workflow start key already used with a different request")
+	ErrRunDenied        = errors.New("workflow run access denied")
+	ErrRunNotFound      = errors.New("workflow run not found")
+	ErrStartConflict    = errors.New("workflow start key already used with a different request")
+	ErrRevisionConflict = errors.New("published workflow does not match the requested revision or fingerprint")
 )
 
 // Principal is resolved by the authenticated host. It is never part of MCP tool input.
@@ -139,7 +140,7 @@ func (s *Service) describe(ctx context.Context, p Principal, row *run.Run, acces
 	if err != nil {
 		return nil, err
 	}
-	result.References, err = s.references(ctx, p, row.ScopeId, row.RunId, access)
+	result.References, err = s.references(ctx, p, row.ScopeId, row.RunId, "", access, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -167,8 +168,11 @@ func (s *Service) Start(ctx context.Context, p Principal, req StartRequest) (*Su
 	requestHash := sha256.Sum256(requestBytes)
 	runDigest := digest(string(scopeID[:]), p.Subject, req.Key)
 	id := hex.EncodeToString(runDigest[:])
-	replay := func() (*Summary, error) {
+	replay := func(ifMissing error) (*Summary, error) {
 		row, access, err := s.read(ctx, p, id)
+		if errors.Is(err, ErrRunNotFound) {
+			return nil, ifMissing
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -177,19 +181,26 @@ func (s *Service) Start(ctx context.Context, p Principal, req StartRequest) (*Su
 		}
 		return s.describe(ctx, p, row, access)
 	}
-	existing, err := replay()
+	existing, err := replay(ErrRunNotFound)
 	if !errors.Is(err, ErrRunNotFound) {
 		return existing, err
 	}
 	rev, err := s.host.Admit(ctx, p, req)
+	if errors.Is(err, ErrRevisionConflict) {
+		return replay(err)
+	}
 	if err != nil {
 		return nil, err
 	}
 	if rev == nil || rev.URI != req.URI || !identifier(rev.Provider, 255) || !identifier(rev.Revision, 255) || rev.PolicyRef == "" || rev.SnapshotRef == "" {
 		return nil, fmt.Errorf("incomplete admitted workflow revision")
 	}
-	if rev.Fingerprint != sha256.Sum256(rev.Document) || (req.ExpectedRevision != "" && req.ExpectedRevision != rev.Revision) || (req.ExpectedFingerprint != "" && req.ExpectedFingerprint != hex.EncodeToString(rev.Fingerprint[:])) {
-		return nil, fmt.Errorf("admitted workflow revision or fingerprint mismatch")
+	if rev.Fingerprint != sha256.Sum256(rev.Document) {
+		return nil, errors.New("admitted workflow document fingerprint mismatch")
+	}
+	if (req.ExpectedRevision != "" && req.ExpectedRevision != rev.Revision) || (req.ExpectedFingerprint != "" && req.ExpectedFingerprint != hex.EncodeToString(rev.Fingerprint[:])) {
+		// A concurrent start may have committed the requested pin during host admission.
+		return replay(ErrRevisionConflict)
 	}
 	def, err := DecodeDefinition(rev.Document)
 	if err != nil {
@@ -214,11 +225,7 @@ func (s *Service) Start(ctx context.Context, p Principal, req StartRequest) (*Su
 	in := &start.StartInput{}
 	in.SetStart([]*start.Run{row})
 	if _, err = s.db.invoke(ctx, "POST", "start", in); err != nil {
-		winner, readErr := replay()
-		if errors.Is(readErr, ErrRunNotFound) {
-			return nil, fmt.Errorf("persist workflow admission: %w", err)
-		}
-		return winner, readErr
+		return replay(fmt.Errorf("persist workflow admission: %w", err))
 	}
 	return s.Get(ctx, p, id)
 }

@@ -1,0 +1,19 @@
+#package('internal/workflow/agentinput')
+#setting($_ = $input_type('AgentinputInput'))
+#setting($_ = $output_type('AgentinputOutput'))
+#setting($_ = $case_format('lc'))
+#setting($_ = $route('/internal/workflow/agentinput','GET'))
+#setting($_ = $internal(true))
+#setting($_ = $connector('workflow'))
+
+#define($_ = $ScopeID<[]byte>(query/scopeID).Required())
+#define($_ = $RunID<[]byte>(query/runID).Required())
+#define($_ = $NodeID<[]byte>(query/nodeID).Required())
+#define($_ = $Port<[]byte>(query/port).Required())
+#define($_ = $VisitHex<string>(query/visitHex).Required())
+#define($_ = $Values<[]*Value>(output/view))
+
+SELECT a.*, type(a,'Value'), CAST(a.visit_id AS []byte), CAST(a.value_id AS []byte),
+       CAST(a.owner_subject AS []byte), CAST(a.policy_ref AS string), CAST(a.producer_policy AS string),
+       CAST(a.payload_bytes AS []byte)
+FROM (${embed:sql/value.sql}) a

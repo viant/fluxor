@@ -10,85 +10,16 @@ pipeline:
       runDir: $runDir
       definition: ${project}/e2e/regression/common/notice.json
       revision: message
-  start:
-    action: http/runner:send
-    requests:
-      - URL: $workflowURL
-        Method: POST
-        Header:
-          Content-Type: [application/json]
-          Accept: [application/json]
-          Authorization: ['Bearer fixture-files']
-          MCP-Protocol-Version: ['2026-07-28']
-          Mcp-Method: [tools/call]
-          Mcp-Name: [workflow_start]
-        JSONBody:
-          jsonrpc: '2.0'
-          id: start
-          method: tools/call
-          params:
-            name: workflow_start
-            arguments:
-              uri: 'workflow://example/document-review'
-              key: send-notice
-              attachments:
-                - {port: review, target: 'file://fixture/review.pdf', revision: '1', visibility: public}
-                - {port: review, target: 'file://fixture/review.xlsx', revision: '1', visibility: public}
-            _meta:
-              io.modelcontextprotocol/protocolVersion: '2026-07-28'
-              io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
-        expect:
-          Code: 200
-          JSONBody:
-            id: start
-            result:
-              structuredContent:
-                status: running
-                version: 1
-  admitted:
-    action: nop
-    init:
-      response: $AsMap($start.Responses[0].Body)
-      runID: $response.result.structuredContent.id
-  notification:
-    action: dsunit:query
-    datastore: fluxor
-    SQL: |
-      SELECT HEX(scope_id) AS scopeHex, HEX(dispatch_id) AS dispatchHex, status
-      FROM workflow_dispatch WHERE HEX(run_id)=HEX('${runID}')
-    expect:
-      - {status: ready}
-    post:
-      scopeHex: ${Records[0].scopeHex}
-      dispatchHex: ${Records[0].dispatchHex}
-  work:
-    action: exec:run
-    strictCompletion: true
-    checkError: true
-    commands:
-      - 'test "$("${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${dispatchHex}" -enter)" = true'
-      - 'test "$("${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${dispatchHex}" -enter)" = false'
-  outbox:
-    action: dsunit:query
-    datastore: fluxor
-    SQL: |
-      SELECT HEX(d.dispatch_id) AS effectHex, d.status AS delivery, r.status AS run_state, s.status AS step_state
-      FROM workflow_dispatch d JOIN workflow_run r ON r.scope_id=d.scope_id AND r.run_id=d.run_id
-      JOIN workflow_step_run s ON s.scope_id=d.scope_id AND s.run_id=d.run_id AND s.visit_id=d.visit_id
-      WHERE d.scope_id=X'${scopeHex}' AND HEX(r.run_id)=HEX('${runID}') AND d.dispatch_kind='message'
-    expect:
-      - {delivery: ready, run_state: waiting, step_state: waiting}
-    post:
-      effectHex: ${Records[0].effectHex}
-  lostReceipt:
-    action: exec:run
-    strictCompletion: true
-    checkError: true
-    commands:
-      - >-
-        if "${runDir}/host" -dir "${runDir}" -claim 2s -scope "${scopeHex}" -dispatch "${effectHex}"
-        -enter -lose-message-receipt >"${runDir}/ambiguous.log" 2>&1; then exit 1; fi
-      - rg -q 'simulated lost message receipt' "${runDir}/ambiguous.log"
+  openNotice:
+    action: run
+    request: '@../../common/open_notice'
+    sharedState: true
+    failOnAssertion: true
+    params: {startKey: send-notice}
+  interrupt:
+    action: run
+    request: '@../../common/lose_notice_receipt'
+    sharedState: true
   pending:
     action: dsunit:query
     datastore: fluxor

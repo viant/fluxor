@@ -12,6 +12,7 @@ function readWorkflow(text) {
     throw new Error('Expected a version 1 workflow with tasks, steps and a starting step.');
   }
   const stringMap = map => record(map) && Object.values(map).every(item => typeof item === 'string');
+  const portList = ports => Array.isArray(ports) && ports.every(port => record(port) && optionalText(port.step) && optionalText(port.port));
   const optionalText = text => text == null || typeof text === 'string';
   for (const [id, task] of Object.entries(value.tasks)) {
     if (!record(task) || !['human', 'ai', 'message', 'terminal'].includes(task.kind) ||
@@ -31,8 +32,10 @@ function readWorkflow(text) {
     if (!record(edges) || !Object.values(edges).every(edge => record(edge) && optionalText(edge.to) && optionalText(edge.businessState)) ||
         !record(actor) || ![actor.kind, actor.ref, actor.playbook].every(optionalText) ||
         !record(message) || ![message.recipient, message.body, message.deliveredOutcome].every(optionalText) ||
-        !Array.isArray(files) || !files.every(file => record(file) && optionalText(file.step) && optionalText(file.port)) ||
-        (step.inputs != null && !stringMap(step.inputs))) {
+        !portList(files) || !portList(step.reviewAttachments ?? []) ||
+        (step.inputs != null && !stringMap(step.inputs)) ||
+        (step.inputsFromSteps != null && !(record(step.inputsFromSteps) && Object.values(step.inputsFromSteps).every(
+          ref => record(ref) && typeof ref.step === 'string' && typeof ref.port === 'string')))) {
       throw new Error(`Step “${id}” has invalid bindings or transitions.`);
     }
   }

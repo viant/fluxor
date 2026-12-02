@@ -8,12 +8,13 @@ type OutputfileInput struct {
 	RunHex      string              `parameter:"RunHex,kind=query,in=runHex,dataType=string,required=true"`
 	ValueHex    string              `parameter:"ValueHex,kind=query,in=valueHex,dataType=string,required=true"`
 	VisitHex    string              `parameter:"VisitHex,kind=query,in=visitHex,dataType=string,required=true"`
+	Kind        string              `parameter:"Kind,kind=query,in=kind,dataType=string,required=true"`
 	Visibility  string              `parameter:"Visibility,kind=query,in=visibility,dataType=string,required=true"`
 	OwnerHex    string              `parameter:"OwnerHex,kind=query,in=ownerHex,dataType=string,required=true"`
 	Policy      string              `parameter:"Policy,kind=query,in=policy,dataType=string,required=true"`
 	Target      string              `parameter:"Target,kind=query,in=target,dataType=string,required=true"`
-	RevisionHex string              `parameter:"RevisionHex,kind=query,in=revisionHex,dataType=string,required=true"`
-	HashHex     string              `parameter:"HashHex,kind=query,in=hashHex,dataType=string,required=true"`
+	RevisionHex string              `parameter:"RevisionHex,kind=query,in=revisionHex,dataType=string,required=false"`
+	HashHex     string              `parameter:"HashHex,kind=query,in=hashHex,dataType=string,required=false"`
 	Has         *OutputfileInputHas `json:"-" setMarker:"true" sqlx:"-" typeName:"OutputfileInputHas"`
 }
 
@@ -22,6 +23,7 @@ type OutputfileInputHas struct {
 	RunHex      bool
 	ValueHex    bool
 	VisitHex    bool
+	Kind        bool
 	Visibility  bool
 	OwnerHex    bool
 	Policy      bool

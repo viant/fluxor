@@ -1,0 +1,21 @@
+pipeline:
+  bindOutput:
+    action: webdriver:run
+    sessionID: localhost:${params.port}
+    autoStart: false
+    browser: chrome
+    failureArtifacts:
+      directory: ${params.runDir}/artifacts/output-binding
+    commands:
+      - page.goto("$params.baseURL")
+      - expect(page.getByRole("button","Load YAML")).toBeVisible(30000)
+      - page.locator("input[type=file]").setInputFiles("${params.project}/e2e/regression/cases/010_agent_recovery/definition.json")
+      - page.getByRole("button","Select step review").click()
+      - page.getByRole("button","Remove input draft").click()
+      - page.getByLabel("Agent input name").fill("reviewDocument")
+      - page.getByLabel("Input source").selectOption("draft")
+      - page.getByLabel("Step output").selectOption("summary")
+      - page.getByRole("button","Bind input").click()
+      - page.getByRole("button","Select step draft").click()
+      - page.getByRole("button","Select step review").click()
+      - expect(page.getByRole("button","Remove input reviewDocument")).toBeVisible()

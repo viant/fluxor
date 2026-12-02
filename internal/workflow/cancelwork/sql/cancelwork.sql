@@ -1,0 +1,1 @@
+$dml.Execute("UPDATE workflow_dispatch SET status=CASE WHEN dispatch_kind IN ('agent','message') AND claim_version>0 THEN 'reconcile' ELSE 'cancelled' END,lease_token=NULL,lease_until=NULL WHERE scope_id=UNHEX(?) AND run_id=UNHEX(?) AND status IN ('ready','leased')", $Input.ScopeHex, $Input.RunHex)

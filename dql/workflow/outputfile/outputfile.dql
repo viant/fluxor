@@ -10,13 +10,14 @@
 #define($_ = $RunHex<string>(query/runHex).Required())
 #define($_ = $ValueHex<string>(query/valueHex).Required())
 #define($_ = $VisitHex<string>(query/visitHex).Required())
+#define($_ = $Kind<string>(query/kind).Required())
 #define($_ = $Visibility<string>(query/visibility).Required())
 #define($_ = $OwnerHex<string>(query/ownerHex).Required())
 #define($_ = $Policy<string>(query/policy).Required())
 #define($_ = $Target<string>(query/target).Required())
-#define($_ = $RevisionHex<string>(query/revisionHex).Required())
-#define($_ = $HashHex<string>(query/hashHex).Required())
+#define($_ = $RevisionHex<string>(query/revisionHex))
+#define($_ = $HashHex<string>(query/hashHex))
 
 #define($_ = $Status<string>(output/status))
 
-$dml.Execute("INSERT INTO workflow_value(scope_id,run_id,value_id,producer_visit,value_kind,visibility,owner_subject,policy_ref,target_ref,target_revision,target_hash,created_at) VALUES(UNHEX(?),UNHEX(?),UNHEX(?),UNHEX(?),'attachment',?,UNHEX(?),?,?,UNHEX(?),UNHEX(?),CURRENT_TIMESTAMP)", $Input.ScopeHex, $Input.RunHex, $Input.ValueHex, $Input.VisitHex, $Input.Visibility, $Input.OwnerHex, $Input.Policy, $Input.Target, $Input.RevisionHex, $Input.HashHex)
+$dml.Execute("INSERT INTO workflow_value(scope_id,run_id,value_id,producer_visit,value_kind,visibility,owner_subject,policy_ref,target_ref,target_revision,target_hash,created_at) VALUES(UNHEX(?),UNHEX(?),UNHEX(?),UNHEX(?),?,?,UNHEX(?),?,?,UNHEX(NULLIF(?,'')),UNHEX(NULLIF(?,'')),CURRENT_TIMESTAMP)", $Input.ScopeHex, $Input.RunHex, $Input.ValueHex, $Input.VisitHex, $Input.Kind, $Input.Visibility, $Input.OwnerHex, $Input.Policy, $Input.Target, $Input.RevisionHex, $Input.HashHex)

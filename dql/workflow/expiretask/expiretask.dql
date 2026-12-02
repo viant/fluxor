@@ -1,0 +1,15 @@
+#package('internal/workflow/expiretask')
+#setting($_ = $input_type('ExpiretaskInput'))
+#setting($_ = $output_type('ExpiretaskOutput'))
+#setting($_ = $case_format('lc'))
+#setting($_ = $route('/internal/workflow/expiretask','PUT'))
+#setting($_ = $internal(true))
+#setting($_ = $connector('workflow'))
+
+#define($_ = $ScopeHex<string>(query/scopeHex).Required())
+#define($_ = $TaskHex<string>(query/taskHex).Required())
+#define($_ = $StepVersion<int>(query/stepVersion).Required())
+
+#define($_ = $Status<string>(output/status))
+
+$dml.Execute("UPDATE workflow_task SET status='expired' WHERE scope_id=UNHEX(?) AND task_id=UNHEX(?) AND status='pending' AND expires_at<=CURRENT_TIMESTAMP AND expected_step_version=?", $Input.ScopeHex, $Input.TaskHex, $Input.StepVersion)

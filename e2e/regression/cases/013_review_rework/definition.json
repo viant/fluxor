@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "start": "review",
+  "tasks": {
+    "review": {"kind": "human", "outcomes": ["revise", "approve"]},
+    "edit": {"kind": "human", "outcomes": ["resubmit"]},
+    "finish": {"kind": "terminal"}
+  },
+  "steps": {
+    "review": {
+      "task": "review", "maxVisits": 2,
+      "performer": {"kind": "role", "ref": "reviewers"},
+      "transitions": {"revise": {"to": "edit", "businessState": "changes-requested"}, "approve": {"to": "finish", "businessState": "approved"}}
+    },
+    "edit": {
+      "task": "edit", "maxVisits": 1,
+      "performer": {"kind": "group", "ref": "operations"},
+      "transitions": {"resubmit": {"to": "review", "businessState": "revised"}}
+    },
+    "finish": {"task": "finish"}
+  }
+}

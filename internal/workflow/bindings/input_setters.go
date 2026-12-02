@@ -24,6 +24,17 @@ func (input *BindingsInput) SetRunID(value []byte) {
 	input.Has.RunID = true
 }
 
+func (input *BindingsInput) SetVisitHex(value string) {
+	if input == nil {
+		return
+	}
+	input.VisitHex = value
+	if input.Has == nil {
+		input.Has = &BindingsInputHas{}
+	}
+	input.Has.VisitHex = true
+}
+
 func (input *BindingsInput) SetReadPrivate(value int) {
 	if input == nil {
 		return

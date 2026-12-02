@@ -9,6 +9,7 @@ import (
 type Definition = definition.Definition
 type Task = definition.Task
 type Step = definition.Step
+type OutputPort = definition.OutputPort
 type Message = definition.Message
 type Performer = definition.Performer
 type Transition = definition.Transition

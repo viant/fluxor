@@ -1,0 +1,81 @@
+init:
+  runDir: ${params.runDir}/timed-review
+  project: $params.project
+  browserPort: $params.port
+pipeline:
+  runtime:
+    action: run
+    request: '@../../common/runtime'
+    params: {runDir: '$runDir', project: '$project', dist: '${params.runDir}/dist'}
+  priorDownloads:
+    action: exec:run
+    strictCompletion: true
+    checkError: true
+    commands:
+      - node "${project}/e2e/ui/common/export.mjs" before "${params.runDir}/downloads" "${runDir}"
+  author:
+    action: webdriver:run
+    sessionID: localhost:${browserPort}
+    autoStart: false
+    browser: chrome
+    failureArtifacts: {directory: '${runDir}/artifacts/builder'}
+    commands:
+      - page.goto("$params.baseURL")
+      - page.locator("input[type=file]").setInputFiles("${project}/e2e/regression/cases/012_review_material/definition.json")
+      - page.getByRole("button","Select step review").click()
+      - page.getByLabel("Review timeout (seconds)").fill("30")
+      - page.getByRole("button","Export YAML").click()
+  publish:
+    action: exec:run
+    strictCompletion: true
+    checkError: true
+    commands:
+      - node "${project}/e2e/ui/common/export.mjs" publish "${params.runDir}/downloads" "${runDir}"
+  host:
+    action: run
+    request: '@../../../regression/common/serve'
+    sharedState: true
+    params:
+      runDir: $runDir
+      definition: ${runDir}/authored.json
+      revision: timeout-browser
+  openReview:
+    action: run
+    request: '@../../../regression/common/open_review'
+    sharedState: true
+    failOnAssertion: true
+    params: {startKey: timeout-browser}
+  openForm:
+    action: webdriver:run
+    sessionID: localhost:${browserPort}
+    autoStart: false
+    browser: chrome
+    failureArtifacts: {directory: '${runDir}/artifacts'}
+    commands:
+      - page.goto("${workflowURL}/../test/inbox.html")
+      - page.getByRole("button","review").click()
+      - expect(page.getByRole("button","approve")).toBeEnabled()
+      - expect(page.locator("time[datetime]")).toBeVisible()
+  expire:
+    action: run
+    request: '@../../../regression/common/settle_timeout'
+    failOnAssertion: true
+    params: {runDir: '$runDir', id: '$runID', url: '$workflowURL', seconds: 30}
+  staleForm:
+    action: webdriver:run
+    sessionID: localhost:${browserPort}
+    autoStart: false
+    browser: chrome
+    failureArtifacts: {directory: '${runDir}/artifacts'}
+    commands:
+      - page.getByRole("button","approve").click()
+      - expect(page.getByText("Status · expired")).toBeVisible()
+      - expect(page.getByRole("button","approve")).toHaveCount(0)
+      - expect(page.getByRole("button","Retry decision")).toHaveCount(0)
+      - page.getByRole("button","Back to assignments").click()
+      - expect(page.getByText("No active assignments.")).toBeVisible()
+      - page.getByLabel("Status").selectOption("expired")
+      - page.getByRole("button","review").click()
+      - expect(page.getByText("Status · expired")).toBeVisible()
+  defer:
+    host: {action: 'process:stop', input: '${runDir}/host', signal: TERM}

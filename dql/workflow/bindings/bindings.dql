@@ -8,6 +8,7 @@
 
 #define($_ = $ScopeID<[]byte>(query/scopeId).Required())
 #define($_ = $RunID<[]byte>(query/runId).Required())
+#define($_ = $VisitHex<string>(query/visitHex).Required())
 #define($_ = $ReadPrivate<int>(query/readPrivate).Required())
 #define($_ = $Bindings<[]*Binding>(output/view))
 

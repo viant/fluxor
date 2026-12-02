@@ -1,0 +1,70 @@
+init:
+  runDir: ${params.runDir}/cancel-review
+  project: $params.project
+  browserPort: $params.port
+pipeline:
+  runtime:
+    action: run
+    request: '@../../common/runtime'
+    params: {runDir: '$runDir', project: '$project', dist: '${params.runDir}/dist'}
+  host:
+    action: run
+    request: '@../../../regression/common/serve'
+    sharedState: true
+    params:
+      runDir: $runDir
+      definition: ${project}/e2e/regression/cases/012_review_material/definition.json
+      revision: cancel-browser
+  openReview:
+    action: run
+    request: '@../../../regression/common/open_review'
+    sharedState: true
+    failOnAssertion: true
+    params: {startKey: cancel-browser}
+  openForm:
+    action: webdriver:run
+    sessionID: localhost:${browserPort}
+    autoStart: false
+    browser: chrome
+    failureArtifacts: {directory: '${runDir}/artifacts'}
+    commands:
+      - page.goto("${workflowURL}/../test/inbox.html")
+      - page.getByRole("button","review").click()
+      - expect(page.getByRole("button","approve")).toBeEnabled()
+  cancel:
+    action: run
+    request: '@../../../regression/common/cancel_run'
+    failOnAssertion: true
+    params:
+      url: $workflowURL
+      token: fixture-decisions-human
+      id: $runID
+      version: 2
+      expected: {result: {structuredContent: {status: cancelled, version: 3}}}
+  staleForm:
+    action: webdriver:run
+    sessionID: localhost:${browserPort}
+    autoStart: false
+    browser: chrome
+    failureArtifacts: {directory: '${runDir}/artifacts'}
+    commands:
+      - page.getByRole("button","approve").click()
+      - expect(page.getByText("Status · cancelled")).toBeVisible()
+      - expect(page.getByRole("button","approve")).toHaveCount(0)
+      - expect(page.getByRole("button","Retry decision")).toHaveCount(0)
+      - page.getByRole("button","Back to assignments").click()
+      - expect(page.getByText("No active assignments.")).toBeVisible()
+      - page.getByLabel("Status").selectOption("cancelled")
+      - page.getByRole("button","review").click()
+      - expect(page.getByText("Status · cancelled")).toBeVisible()
+  persisted:
+    action: dsunit:query
+    datastore: fluxor
+    SQL: |
+      SELECT r.status AS run_state, r.state_version, t.status AS task,
+             (SELECT COUNT(*) FROM workflow_decision d WHERE d.scope_id=t.scope_id AND d.task_id=t.task_id) AS decisions
+      FROM workflow_run r JOIN workflow_task t ON t.scope_id=r.scope_id AND t.run_id=r.run_id WHERE HEX(r.run_id)=HEX('${runID}')
+    expect:
+      - {run_state: cancelled, state_version: 3, task: cancelled, decisions: 0}
+  defer:
+    host: {action: 'process:stop', input: '${runDir}/host', signal: TERM}

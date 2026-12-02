@@ -1,0 +1,56 @@
+init:
+  - {name: startKey, from: params.startKey, value: review-material}
+pipeline:
+  start:
+    action: http/runner:send
+    requests:
+      - URL: $workflowURL
+        Method: POST
+        Header:
+          Content-Type: [application/json]
+          Accept: [application/json]
+          Authorization: ['Bearer fixture-decisions-human']
+          MCP-Protocol-Version: ['2026-07-28']
+          Mcp-Method: [tools/call]
+          Mcp-Name: [workflow_start]
+        JSONBody:
+          jsonrpc: '2.0'
+          id: start
+          method: tools/call
+          params:
+            name: workflow_start
+            arguments: {uri: 'workflow://example/document-review', key: '$startKey', attachments: [{port: evidence, target: 'file://fixture/review.pdf', visibility: public}, {port: evidence, target: 'file://fixture/review.xlsx'}, {port: evidence, kind: document, target: 'doc://fixture/brief', revision: '7'}, {port: evidence, kind: link, target: 'https://example.test/source', visibility: public}, {port: other, target: 'file://fixture/review.png'}]}
+            _meta:
+              io.modelcontextprotocol/protocolVersion: '2026-07-28'
+              io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
+        expect:
+          Code: 200
+          JSONBody:
+            id: start
+            result:
+              structuredContent:
+                status: running
+                version: 1
+  admitted:
+    action: nop
+    init:
+      response: $AsMap($start.Responses[0].Body)
+      runID: $response.result.structuredContent.id
+  notification:
+    action: dsunit:query
+    datastore: fluxor
+    SQL: |
+      SELECT HEX(scope_id) AS scopeHex, HEX(dispatch_id) AS dispatchHex, status
+      FROM workflow_dispatch WHERE HEX(run_id)=HEX('${runID}')
+    expect:
+      - {status: ready}
+    post:
+      scopeHex: ${Records[0].scopeHex}
+      dispatchHex: ${Records[0].dispatchHex}
+  work:
+    action: exec:run
+    strictCompletion: true
+    checkError: true
+    commands:
+      - 'test "$("${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${dispatchHex}" -enter)" = true'
+      - 'test "$("${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${dispatchHex}" -enter)" = false'

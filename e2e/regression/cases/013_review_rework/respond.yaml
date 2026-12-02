@@ -1,0 +1,68 @@
+pipeline:
+  pendingTask:
+    action: dsunit:query
+    datastore: fluxor
+    SQL: |
+      SELECT CAST(t.task_id AS CHAR) AS id, CAST(s.node_id AS CHAR) AS step, s.visit_no AS visit
+      FROM workflow_task t JOIN workflow_step_run s ON s.scope_id=t.scope_id AND s.run_id=t.run_id AND s.visit_id=t.visit_id
+      WHERE HEX(t.run_id)=HEX('${params.runID}') AND t.status='pending'
+    expect:
+      - {step: '$params.step', visit: '$params.visit'}
+    post:
+      taskID: ${Records[0].id}
+  readTask:
+    action: http/runner:send
+    requests:
+      - URL: $params.url
+        Method: POST
+        Header:
+          Content-Type: [application/json]
+          Accept: [application/json]
+          Authorization: ['Bearer fixture-decisions-human']
+          MCP-Protocol-Version: ['2026-07-28']
+          Mcp-Method: [tools/call]
+          Mcp-Name: [workflow_get_assignment]
+        JSONBody:
+          jsonrpc: '2.0'
+          id: read
+          method: tools/call
+          params:
+            name: workflow_get_assignment
+            arguments: {id: '$taskID'}
+            _meta:
+              io.modelcontextprotocol/protocolVersion: '2026-07-28'
+              io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
+        expect:
+          Code: 200
+          JSONBody:
+            result: {structuredContent: {id: '$taskID', step: '$params.step', status: active, stepVersion: 2}}
+  reviewed:
+    action: nop
+    init:
+      response: $AsMap($readTask.Responses[0].Body)
+      detail: $response.result.structuredContent
+  reply:
+    action: http/runner:send
+    requests:
+      - URL: $params.url
+        Method: POST
+        Header:
+          Content-Type: [application/json]
+          Accept: [application/json]
+          Authorization: ['Bearer fixture-decisions-human']
+          MCP-Protocol-Version: ['2026-07-28']
+          Mcp-Method: [tools/call]
+          Mcp-Name: [workflow_respond]
+        JSONBody:
+          jsonrpc: '2.0'
+          id: reply
+          method: tools/call
+          params:
+            name: workflow_respond
+            arguments: {taskId: '$taskID', key: '$params.key', outcome: '$params.outcome', expectedStepVersion: '$detail.stepVersion', reviewHash: '$detail.reviewHash'}
+            _meta:
+              io.modelcontextprotocol/protocolVersion: '2026-07-28'
+              io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
+        expect:
+          Code: 200
+          JSONBody: $params.expected

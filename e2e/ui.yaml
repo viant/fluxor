@@ -1,6 +1,17 @@
 init:
   project: $WorkingDirectory(..)
 pipeline:
+  allocate:
+    action: exec:run
+    directory: $project
+    strictCompletion: true
+    checkError: true
+    commands:
+      - python3 e2e/ui/serve.py allocate
+    extract:
+      - {key: runDir, regExpr: 'runDir=(/[A-Za-z0-9_./ -]+/fluxor-ui-[a-z0-9_]+)', required: true}
+    post:
+      runDir: $Data.runDir
   build:
     action: exec:run
     directory: ${project}/ui
@@ -9,7 +20,7 @@ pipeline:
     checkError: true
     commands:
       - npm ci --no-audit --no-fund
-      - npm run build
+      - npm run build -- --mode e2e --outDir "${runDir}/dist"
   serve:
     action: exec:run
     directory: $project
@@ -17,13 +28,11 @@ pipeline:
     strictCompletion: true
     checkError: true
     commands:
-      - python3 e2e/ui/serve.py start
+      - python3 e2e/ui/serve.py start "${runDir}"
     extract:
-      - {key: runDir, regExpr: 'runDir=(/[A-Za-z0-9_./ -]+/fluxor-ui-[a-z0-9_]+)', required: true}
       - {key: baseURL, regExpr: 'baseURL=(http://127\.0\.0\.1:[0-9]+)', required: true}
       - {key: port, regExpr: 'debugPort=([0-9]+)', required: true}
     post:
-      runDir: $Data.runDir
       baseURL: $Data.baseURL
       port: $Data.port
   browser:

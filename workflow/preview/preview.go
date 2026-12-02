@@ -8,8 +8,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/viant/fluxor/schema"
@@ -22,6 +24,7 @@ type Choice struct {
 	Outcome string `json:"outcome"`
 }
 type AgentSample struct {
+	Files   []SampleFile               `json:"files,omitempty"`
 	Step    string                     `json:"step"`
 	Outcome string                     `json:"outcome"`
 	Outputs map[string]json.RawMessage `json:"outputs,omitempty"`
@@ -32,7 +35,18 @@ type AgentWait struct {
 	Outcomes  []string           `json:"outcomes"`
 	Outputs   map[string]string  `json:"outputs,omitempty"`
 }
+type SampleFile struct {
+	Kind       string `json:"kind,omitempty"`
+	URL        string `json:"url,omitempty"`
+	Port       string `json:"port"`
+	Name       string `json:"name"`
+	Revision   string `json:"revision"`
+	Content    string `json:"content"`
+	Visibility string `json:"visibility,omitempty"`
+}
+
 type Scenario struct {
+	Files        []SampleFile   `json:"files,omitempty"`
 	AgentResults []AgentSample  `json:"agentResults,omitempty"`
 	Inputs       map[string]any `json:"inputs,omitempty"`
 	Decisions    []Choice       `json:"decisions,omitempty"`
@@ -102,7 +116,16 @@ func Run(ctx context.Context, uri, revision string, document []byte, scenario Sc
 		return nil, err
 	}
 	author := workflow.Principal{Subject: "author", Scope: workflow.Scope{Issuer: "preview", Tenant: "preview", Account: "preview", Workspace: "preview"}}
-	run, err := svc.Start(ctx, author, workflow.StartRequest{URI: uri, Key: "preview", Inputs: scenario.Inputs})
+	var attachments []workflow.AttachmentInput
+	host.files = make(map[sampleRevision]workflow.AdmittedAttachment)
+	for _, file := range scenario.Files {
+		ref, err := host.registerFile(author.Subject, file)
+		if err != nil {
+			return nil, err
+		}
+		attachments = append(attachments, ref)
+	}
+	run, err := svc.Start(ctx, author, workflow.StartRequest{URI: uri, Key: "preview", Inputs: scenario.Inputs, Attachments: attachments})
 	if err != nil {
 		return nil, err
 	}
@@ -227,7 +250,10 @@ func Run(ctx context.Context, uri, revision string, document []byte, scenario Sc
 
 // This host belongs to one private preview database. All test performers and
 // role memberships exist only for the duration of this call.
+type sampleRevision struct{ target, revision string }
+
 type previewHost struct {
+	files         map[sampleRevision]workflow.AdmittedAttachment
 	sample        *AgentSample
 	agentDispatch string
 	agentResult   *workflow.AgentResult
@@ -236,20 +262,60 @@ type previewHost struct {
 	lastMessage   *workflow.MessageDelivery
 }
 
+func (h *previewHost) registerFile(owner string, file SampleFile) (workflow.AttachmentInput, error) {
+	sample := workflow.AdmittedAttachment{Kind: file.Kind, Owner: owner, PolicyRef: h.revision.PolicyRef}
+	switch file.Kind {
+	case "", "attachment", "document":
+		if file.URL != "" || strings.TrimSpace(file.Name) == "" || strings.TrimSpace(file.Revision) == "" {
+			return workflow.AttachmentInput{}, errors.New("managed sample requires a name and revision")
+		}
+		if sample.Kind == "" {
+			sample.Kind = "attachment"
+		}
+		sample.Target = "preview://files/" + url.PathEscape(file.Name)
+		sample.Revision = file.Revision
+		sample.Fingerprint = sha256.Sum256([]byte(file.Content))
+	case "link":
+		if file.URL == "" || file.Name != "" || file.Revision != "" || file.Content != "" {
+			return workflow.AttachmentInput{}, errors.New("a link sample carries its URL")
+		}
+		sample.Target = file.URL
+	default:
+		return workflow.AttachmentInput{}, fmt.Errorf("unknown sample file kind %q", file.Kind)
+	}
+	ref := sampleRevision{sample.Target, sample.Revision}
+	if prev, ok := h.files[ref]; ok && prev != sample {
+		return workflow.AttachmentInput{}, errors.New("conflicting sample file revision")
+	}
+	h.files[ref] = sample
+	return workflow.AttachmentInput{Port: file.Port, Kind: sample.Kind, Target: sample.Target, Revision: sample.Revision, Visibility: file.Visibility}, nil
+}
+
 func (h *previewHost) Admit(_ context.Context, _ workflow.Principal, in workflow.StartRequest) (*workflow.Revision, error) {
 	if h.revision.URI != in.URI {
 		return nil, errors.New("unknown preview workflow")
 	}
 	return &h.revision, nil
 }
-func (*previewHost) AdmitAttachment(context.Context, workflow.Principal, *workflow.Revision, workflow.AttachmentInput) (*workflow.AdmittedAttachment, error) {
-	return nil, errors.New("preview file authority unavailable")
+func (h *previewHost) AdmitAttachment(_ context.Context, p workflow.Principal, _ *workflow.Revision, input workflow.AttachmentInput) (*workflow.AdmittedAttachment, error) {
+	sample, ok := h.files[sampleRevision{input.Target, input.Revision}]
+	if !ok || sample.Owner != p.Subject {
+		return nil, errors.New("unknown sample file revision")
+	}
+	return &sample, nil
 }
 func (*previewHost) AuthorizeRead(context.Context, workflow.Principal, string, string) (workflow.RunAccess, error) {
-	return workflow.RunAccess{}, nil
+	return workflow.RunAccess{ReadPrivateAttachments: true}, nil
 }
-func (*previewHost) AuthorizeReference(context.Context, workflow.Principal, workflow.ReferenceAccess) (bool, error) {
-	return false, nil
+func (h *previewHost) AuthorizeReference(_ context.Context, _ workflow.Principal, a workflow.ReferenceAccess) (bool, error) {
+	sample, ok := h.files[sampleRevision{a.Reference.Target, a.Reference.Revision}]
+	if !ok || sample.Kind != a.Reference.Kind || sample.PolicyRef != a.ValuePolicy {
+		return false, nil
+	}
+	if sample.Kind == "link" {
+		return a.Reference.Fingerprint == "", nil
+	}
+	return a.Reference.Fingerprint == fmt.Sprintf("%x", sample.Fingerprint), nil
 }
 func (h *previewHost) AssignmentMemberships(_ context.Context, p workflow.Principal) ([]workflow.Assignee, error) {
 	if p.Subject == "test-reviewer" && (h.performer.Kind == "role" || h.performer.Kind == "group") {
@@ -286,7 +352,38 @@ func (h *previewHost) EnsureAgent(_ context.Context, req workflow.AgentExecution
 	if h.sample == nil {
 		return nil, errors.New("agent preview requires a sample result")
 	}
+	outputs := make(map[string]json.RawMessage, len(h.sample.Outputs)+len(h.sample.Files))
+	for port, value := range h.sample.Outputs {
+		outputs[port] = value
+	}
+	for _, file := range h.sample.Files {
+		if _, existing := outputs[file.Port]; existing {
+			return nil, fmt.Errorf("duplicate sample output %q", file.Port)
+		}
+		ref, err := h.registerFile(req.Executor.AgentURI, file)
+		if err != nil {
+			return nil, err
+		}
+		raw, err := json.Marshal(map[string]string{"target": ref.Target, "revision": ref.Revision, "visibility": ref.Visibility})
+		if err != nil {
+			return nil, err
+		}
+		outputs[file.Port] = raw
+	}
 	h.agentDispatch = req.DispatchID
-	h.agentResult = &workflow.AgentResult{RunID: "preview-run-" + req.DispatchID, TurnID: "preview-turn-" + req.DispatchID, Status: "completed", Outcome: h.sample.Outcome, Outputs: h.sample.Outputs}
+	h.agentResult = &workflow.AgentResult{RunID: "preview-run-" + req.DispatchID, TurnID: "preview-turn-" + req.DispatchID, Status: "completed", Outcome: h.sample.Outcome, Outputs: outputs}
 	return h.agentResult, nil
+}
+
+func (h *previewHost) AuthorizeAgentInput(_ context.Context, a workflow.AgentInputAccess) (bool, error) {
+	return a.Principal.Subject == "author" && a.Principal.Scope.Issuer == "preview" &&
+		a.Owner == a.Principal.Subject && a.ValuePolicy == h.revision.PolicyRef && a.ProducerPolicy == h.revision.PolicyRef, nil
+}
+
+func (h *previewHost) AdmitAgentAttachment(_ context.Context, req workflow.AgentExecution, input workflow.AttachmentInput) (*workflow.AdmittedAttachment, error) {
+	sample, ok := h.files[sampleRevision{input.Target, input.Revision}]
+	if !ok || h.agentDispatch != req.DispatchID || sample.Owner != req.Executor.AgentURI {
+		return nil, workflow.ErrAttachment
+	}
+	return &sample, nil
 }

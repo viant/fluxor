@@ -1,0 +1,15 @@
+#package('internal/workflow/cancelstate')
+#setting($_ = $input_type('CancelstateInput'))
+#setting($_ = $output_type('CancelstateOutput'))
+#setting($_ = $case_format('lc'))
+#setting($_ = $route('/internal/workflow/cancelstate','GET'))
+#setting($_ = $internal(true))
+#setting($_ = $connector('workflow'))
+
+#define($_ = $ScopeID<[]byte>(query/scopeId).Required())
+#define($_ = $RunID<[]byte>(query/runId).Required())
+#define($_ = $Rows<[]*Cancellation>(output/view))
+
+SELECT c.*, type(c,'Cancellation'), CAST(c.status AS string), CAST(c.state_version AS int),
+       CAST(c.event_kind AS string), CAST(c.dispatch_id AS []byte), CAST(c.dispatch_kind AS string)
+FROM (${embed:sql/state.sql}) c

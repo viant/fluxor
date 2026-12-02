@@ -79,6 +79,28 @@ func (input *OpentaskInput) SetReviewHex(value string) {
 	input.Has.ReviewHex = true
 }
 
+func (input *OpentaskInput) SetOpenedAt(value string) {
+	if input == nil {
+		return
+	}
+	input.OpenedAt = value
+	if input.Has == nil {
+		input.Has = &OpentaskInputHas{}
+	}
+	input.Has.OpenedAt = true
+}
+
+func (input *OpentaskInput) SetExpiresAt(value string) {
+	if input == nil {
+		return
+	}
+	input.ExpiresAt = value
+	if input.Has == nil {
+		input.Has = &OpentaskInputHas{}
+	}
+	input.Has.ExpiresAt = true
+}
+
 func (input *OpentaskInput) SetStepVersion(value int) {
 	if input == nil {
 		return

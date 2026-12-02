@@ -11,6 +11,8 @@ type OpentaskInput struct {
 	AssigneeKind string            `parameter:"AssigneeKind,kind=query,in=assigneeKind,dataType=string,required=true"`
 	AssigneeHex  string            `parameter:"AssigneeHex,kind=query,in=assigneeHex,dataType=string,required=true"`
 	ReviewHex    string            `parameter:"ReviewHex,kind=query,in=reviewHex,dataType=string,required=true"`
+	OpenedAt     string            `parameter:"OpenedAt,kind=query,in=openedAt,dataType=string,required=true"`
+	ExpiresAt    string            `parameter:"ExpiresAt,kind=query,in=expiresAt,dataType=string,required=false"`
 	StepVersion  int               `parameter:"StepVersion,kind=query,in=stepVersion,dataType=int,required=true"`
 	Has          *OpentaskInputHas `json:"-" setMarker:"true" sqlx:"-" typeName:"OpentaskInputHas"`
 }
@@ -23,5 +25,7 @@ type OpentaskInputHas struct {
 	AssigneeKind bool
 	AssigneeHex  bool
 	ReviewHex    bool
+	OpenedAt     bool
+	ExpiresAt    bool
 	StepVersion  bool
 }

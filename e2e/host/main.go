@@ -59,6 +59,10 @@ func (host) AdmitAttachment(_ context.Context, p workflow.Principal, _ *workflow
 		return nil, errors.New("file unavailable")
 	}
 	switch in.Target {
+	case "doc://fixture/brief":
+		return &workflow.AdmittedAttachment{Kind: "document", Target: in.Target, Revision: "7", Owner: p.Subject, PolicyRef: "review-team", Fingerprint: sha256.Sum256([]byte("brief revision 7"))}, nil
+	case "https://example.test/source":
+		return &workflow.AdmittedAttachment{Kind: "link", Target: in.Target, Owner: p.Subject, PolicyRef: "review-team"}, nil
 	case "file://fixture/review.pdf", "file://fixture/review.xlsx", "file://fixture/review.png":
 	default:
 		return nil, errors.New("file unavailable")
@@ -92,7 +96,7 @@ func (host) AuthorizeReference(_ context.Context, p workflow.Principal, value wo
 	}
 	// The fixture artifact store grants the observer access only to the PDF and spreadsheet.
 	switch value.Reference.Target {
-	case "file://fixture/review.pdf", "file://fixture/review.xlsx":
+	case "file://fixture/review.pdf", "file://fixture/review.xlsx", "doc://fixture/brief", "https://example.test/source":
 		return true, nil
 	case "file://fixture/review.png":
 		return p.Subject == "reviewer", nil
@@ -102,8 +106,14 @@ func (host) AuthorizeReference(_ context.Context, p workflow.Principal, value wo
 }
 
 func (host) AssignmentMemberships(_ context.Context, p workflow.Principal) ([]workflow.Assignee, error) {
+	if p.Scope.Account == "account-decisions" && p.Subject == "observer" {
+		return []workflow.Assignee{{Kind: "role", Key: "material-reviewers"}}, nil
+	}
 	if p.Subject == "reviewer" {
 		members := []workflow.Assignee{{Kind: "role", Key: "reviewers"}, {Kind: "group", Key: "operations"}}
+		if p.Scope.Account == "account-decisions" {
+			members = append(members, workflow.Assignee{Kind: "role", Key: "material-reviewers"})
+		}
 		if p.Scope.Account == "account-files" || p.Scope.Account == "account-decisions" {
 			members = append(members, workflow.Assignee{Kind: "role", Key: "private-attachments"})
 		}
@@ -113,6 +123,20 @@ func (host) AssignmentMemberships(_ context.Context, p workflow.Principal) ([]wo
 }
 func (host) AuthorizeTask(_ context.Context, p workflow.Principal, t workflow.TaskAccess) (bool, error) {
 	return t.RunPolicy == "review-team" && t.StepPolicy == "review-team" && (p.Subject == "reviewer" || p.Subject == "observer"), nil
+}
+
+func (host) AuthorizeStepHistory(ctx context.Context, p workflow.Principal, step workflow.StepHistoryAccess) (workflow.StepHistoryGrant, error) {
+	if step.StepPolicy != "review-team" || (p.Subject != "reviewer" && p.Subject != "observer") {
+		return workflow.StepHistoryGrant{}, nil
+	}
+	interactive, _ := ctx.Value(interactiveKey{}).(bool)
+	decision := step.DecisionPolicy == "review-team" && (interactive || p.Subject == "observer")
+	return workflow.StepHistoryGrant{Visible: true, ReadOutcome: decision, ReadNote: decision && p.Subject == step.DecisionActor}, nil
+}
+
+func (host) AuthorizeCancellation(ctx context.Context, p workflow.Principal, _ string, policy string, startedBy string) (bool, error) {
+	interactive, _ := ctx.Value(interactiveKey{}).(bool)
+	return interactive && p.Subject == startedBy && policy == "review-team", nil
 }
 
 type principalKey struct{}
@@ -130,7 +154,7 @@ func main() {
 	definition := flag.String("definition", "", "published document")
 	loseAgentReceipt := flag.Bool("lose-agent-receipt", false, "drop the fixture agent admission response")
 	loseReceipt := flag.Bool("lose-message-receipt", false, "interrupt this fixture worker after committing its remote message")
-	enter := flag.Bool("enter", false, "execute the specified dispatch on a fresh worker")
+	enter := flag.Bool("enter", false, "execute one dispatch on a fresh worker, polling the queue when no IDs are given")
 	claimTTL := flag.Duration("claim", 0, "claim one dispatch for this duration and exit")
 	scopeHex := flag.String("scope", "", "hexadecimal dispatch scope")
 	dispatchHex := flag.String("dispatch", "", "hexadecimal dispatch ID")
@@ -180,7 +204,15 @@ func main() {
 				log.Fatal(err)
 			}
 			defer service.Close(ctx)
-			advanced, err := service.WorkDispatch(ctx, scopeID, dispatchID, *claimTTL)
+			var advanced bool
+			switch {
+			case len(scopeID) == 0 && len(dispatchID) == 0:
+				advanced, err = service.WorkNext(ctx, *claimTTL)
+			case len(scopeID) > 0 && len(dispatchID) > 0:
+				advanced, err = service.WorkDispatch(ctx, scopeID, dispatchID, *claimTTL)
+			default:
+				log.Fatal("targeted delivery requires both scope and dispatch")
+			}
 			if err != nil {
 				log.Fatal(err)
 			}
@@ -222,6 +254,7 @@ func main() {
 	}
 	httpServer := server.HTTP(ctx, "")
 	transport := httpServer.Handler
+
 	httpServer.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		account, subject := "account-a", "reviewer"
 		interactive := false
@@ -233,6 +266,8 @@ func main() {
 			account, subject = "account-decisions", "observer"
 		case "Bearer fixture-decisions-agent":
 			account = "account-decisions"
+		case "Bearer fixture-files-human":
+			account, interactive = "account-files", true
 		case "Bearer fixture-files-observer":
 			account, subject = "account-files", "observer"
 		case "Bearer fixture-runs":
@@ -250,6 +285,15 @@ func main() {
 		p := workflow.Principal{Subject: subject, Scope: workflow.Scope{Issuer: "fixture", Tenant: "tenant", Account: account, Workspace: "workspace"}}
 		transport.ServeHTTP(w, r.WithContext(context.WithValue(context.WithValue(r.Context(), interactiveKey{}, interactive), principalKey{}, p)))
 	})
+	if info, err := os.Stat(filepath.Join(*dir, "ui")); err == nil && info.IsDir() {
+		mux := http.NewServeMux()
+		mux.Handle("/mcp", httpServer.Handler)
+		files := http.FileServer(http.Dir(filepath.Join(*dir, "ui")))
+		mux.Handle("GET /test/", files)
+		mux.Handle("GET /assets/", files)
+		httpServer.Handler = mux
+	}
+
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		log.Fatal(err)

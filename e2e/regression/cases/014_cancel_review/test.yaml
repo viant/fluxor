@@ -1,0 +1,90 @@
+init:
+  runDir: $params.runDir
+  project: $params.project
+pipeline:
+  host:
+    action: run
+    request: '@../../common/serve'
+    sharedState: true
+    params:
+      runDir: $runDir
+      revision: cancel-human
+      definition: ${project}/e2e/regression/cases/012_review_material/definition.json
+  open:
+    action: run
+    request: '@../../common/open_review'
+    sharedState: true
+    failOnAssertion: true
+    params: {startKey: cancel-human}
+  delegated:
+    action: run
+    request: '@../../common/cancel_run'
+    failOnAssertion: true
+    params:
+      url: $workflowURL
+      token: fixture-decisions-agent
+      id: $runID
+      version: 2
+      expected: {error: {code: -32003}}
+  foreign:
+    action: run
+    request: '@../../common/cancel_run'
+    failOnAssertion: true
+    params:
+      url: $workflowURL
+      token: fixture-account-b
+      id: $runID
+      version: 2
+      expected: {error: {code: -32004}}
+  stale:
+    action: run
+    request: '@../../common/cancel_run'
+    failOnAssertion: true
+    params:
+      url: $workflowURL
+      token: fixture-decisions-human
+      id: $runID
+      version: 1
+      expected: {error: {code: -32009}}
+  cancel:
+    action: run
+    request: '@../../common/cancel_run'
+    failOnAssertion: true
+    params:
+      url: $workflowURL
+      token: fixture-decisions-human
+      id: $runID
+      version: 2
+      expected: {result: {structuredContent: {runId: '$runID', status: cancelled, version: 3, '@length@reconcile': 0}}}
+  replacement:
+    action: run
+    request: '@../../common/serve'
+    sharedState: true
+    params:
+      runDir: $runDir
+      revision: cancel-human-restart
+      definition: ${project}/e2e/regression/cases/012_review_material/definition.json
+  retry:
+    action: run
+    request: '@../../common/cancel_run'
+    failOnAssertion: true
+    params:
+      url: $workflowURL
+      token: fixture-decisions-human
+      id: $runID
+      version: 2
+      expected: {result: {structuredContent: {runId: '$runID', status: cancelled, version: 3, '@length@reconcile': 0}}}
+  verify:
+    action: dsunit:query
+    datastore: fluxor
+    SQL: |
+      SELECT r.status AS run_state, r.state_version AS version, s.status AS visit, s.step_version,
+             t.status AS task, e.event_kind, CAST(e.actor_subject AS CHAR) AS actor,
+             (SELECT COUNT(*) FROM workflow_event ev WHERE ev.scope_id=r.scope_id AND ev.run_id=r.run_id) AS events,
+             (SELECT COUNT(*) FROM workflow_decision d WHERE d.scope_id=t.scope_id AND d.task_id=t.task_id) AS decisions
+      FROM workflow_run r JOIN workflow_step_run s ON s.run_id=r.run_id AND s.scope_id=r.scope_id
+      JOIN workflow_task t ON t.scope_id=s.scope_id AND t.run_id=s.run_id AND t.visit_id=s.visit_id
+      JOIN workflow_event e ON e.scope_id=r.scope_id AND e.run_id=r.run_id AND e.sequence_no=r.state_version
+      WHERE r.scope_id=X'${scopeHex}' AND HEX(r.run_id)=HEX('${runID}') AND r.ended_at IS NOT NULL AND s.ended_at IS NOT NULL
+    expect:
+      - {run_state: cancelled, version: 3, visit: cancelled, step_version: 3, task: cancelled, event_kind: cancelled, actor: reviewer, events: 3, decisions: 0}

@@ -6,7 +6,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
+	"time"
 
 	"github.com/viant/datly/sql/dml"
 	"github.com/viant/fluxor/internal/workflow/closestep"
@@ -120,14 +122,18 @@ func (s *Service) authorizedReview(ctx context.Context, p Principal, scope []byt
 
 // AssignmentDetail describes the exact visit a reviewer can act on.
 type AssignmentDetail struct {
-	ID          string   `json:"id"`
-	RunID       string   `json:"runId"`
-	VisitID     string   `json:"visitId"`
-	Step        string   `json:"step"`
-	Status      string   `json:"status"`
-	StepVersion int      `json:"stepVersion"`
-	ReviewHash  string   `json:"reviewHash"`
-	Outcomes    []string `json:"outcomes,omitempty"`
+	ExpiresAt        string           `json:"expiresAt,omitempty"`
+	Outcome          string           `json:"outcome,omitempty"`
+	References       []BoundReference `json:"references,omitempty"`
+	ReviewIncomplete bool             `json:"reviewIncomplete,omitempty"`
+	ID               string           `json:"id"`
+	RunID            string           `json:"runId"`
+	VisitID          string           `json:"visitId"`
+	Step             string           `json:"step"`
+	Status           string           `json:"status"`
+	StepVersion      int              `json:"stepVersion"`
+	ReviewHash       string           `json:"reviewHash"`
+	Outcomes         []string         `json:"outcomes,omitempty"`
 }
 
 func (s *Service) GetAssignment(ctx context.Context, p Principal, id string) (*AssignmentDetail, error) {
@@ -146,6 +152,29 @@ func (s *Service) GetAssignment(ctx context.Context, p Principal, id string) (*A
 		ID: id, RunID: string(row.RunId), VisitID: string(row.VisitId), Step: string(row.NodeId),
 		Status: row.TaskStatus, StepVersion: row.ExpectedStepVersion, ReviewHash: hex.EncodeToString(row.ReviewHash),
 	}
+	if row.Expires != "" {
+		expires, err := time.Parse(time.DateTime, row.Expires)
+		if err != nil {
+			return nil, fmt.Errorf("invalid review deadline: %w", err)
+		}
+		result.ExpiresAt = expires.UTC().Format(time.RFC3339)
+	}
+	if row.TaskStatus == "completed" && row.DecisionPolicy != "" {
+		visible := row.DecisionPolicy == row.StepPolicy
+		if authority, ok := s.host.(StepHistoryAuthority); ok {
+			grant, err := authority.AuthorizeStepHistory(ctx, p, StepHistoryAccess{
+				RunID: result.RunID, VisitID: result.VisitID, RunPolicy: row.RunPolicy, StepPolicy: row.StepPolicy,
+				Owner: string(row.VisitOwner), DecisionPolicy: row.DecisionPolicy, DecisionActor: string(row.DecisionActor),
+			})
+			if err != nil {
+				return nil, err
+			}
+			visible = grant.Visible && grant.ReadOutcome
+		}
+		if visible {
+			result.Outcome = string(row.DecidedOutcome)
+		}
+	}
 	if row.TaskStatus == "pending" {
 		result.Status = "active"
 		document, err := pinnedDocument(row.CheckpointBytes, row.DefinitionHash)
@@ -160,7 +189,18 @@ func (s *Service) GetAssignment(ctx context.Context, p Principal, id string) (*A
 		if !ok || graph.Tasks[step.Task].Kind != "human" {
 			return nil, errors.New("invalid persisted human assignment")
 		}
+		if len(step.ReviewAttachments) > 0 && len(row.ReviewBytes) == 0 {
+			return nil, ErrDecisionConflict
+		}
 		result.Outcomes = graph.Tasks[step.Task].Outcomes
+	}
+	if len(row.ReviewBytes) > 0 {
+		var complete bool
+		result.References, complete, err = s.reviewMaterial(ctx, p, scope[:], row)
+		if err != nil {
+			return nil, err
+		}
+		result.ReviewIncomplete = !complete
 	}
 	return result, nil
 }
@@ -218,6 +258,15 @@ func (s *Service) Respond(ctx context.Context, p Principal, req DecisionRequest)
 	edge, ok := step.Transitions[req.Outcome]
 	if !ok || graph.Tasks[step.Task].Kind != "human" {
 		return nil, ErrDecisionInput
+	}
+	if len(step.ReviewAttachments) > 0 {
+		_, complete, err := s.reviewMaterial(ctx, p, scope[:], row)
+		if err != nil {
+			return nil, err
+		}
+		if !complete {
+			return nil, ErrDecisionDenied
+		}
 	}
 	next, err := s.db.nextVisitNumber(ctx, scope[:], row.RunId, graph, edge)
 	if err != nil {

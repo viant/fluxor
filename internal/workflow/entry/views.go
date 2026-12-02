@@ -4,6 +4,7 @@ package entry
 
 // Entry is generated canonical view metadata for entry.
 type Entry struct {
+	DatabaseTime    string  `json:"databaseTime" sqlx:"database_time"`
 	AttemptStatus   *string `json:"attemptStatus" sqlx:"attempt_status"`
 	AgentRunId      []byte  `json:"agentRunId" sqlx:"agent_run_id"`
 	TurnId          []byte  `json:"turnId" sqlx:"turn_id"`

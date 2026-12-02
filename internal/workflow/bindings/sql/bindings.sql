@@ -8,6 +8,7 @@ LEFT JOIN workflow_step_run producer ON producer.scope_id=v.scope_id AND produce
 LEFT JOIN workflow_step_run recipient ON recipient.scope_id=b.scope_id AND recipient.run_id=b.run_id
                                      AND recipient.visit_id=b.visit_id
 WHERE b.scope_id=:ScopeID AND b.run_id=:RunID AND v.value_kind IN ('attachment','document','link')
+  AND (:VisitHex='' OR HEX(b.visit_id)=UPPER(:VisitHex))
   AND (HEX(v.visibility)=HEX('public') OR (:ReadPrivate=1 AND HEX(v.visibility)=HEX('private')))
   AND v.target_ref IS NOT NULL
 ORDER BY b.visit_id, b.port_kind, b.port_name, b.ordinal_no, b.binding_id

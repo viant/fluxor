@@ -17,10 +17,13 @@ import (
 	dsql "github.com/viant/datly/sql"
 	"github.com/viant/datly/sql/dml"
 	"github.com/viant/datly/typecatalog"
+	"github.com/viant/fluxor/internal/workflow/agentinput"
 	"github.com/viant/fluxor/internal/workflow/assignments"
 	"github.com/viant/fluxor/internal/workflow/bindings"
+	"github.com/viant/fluxor/internal/workflow/cancelstate"
 	"github.com/viant/fluxor/internal/workflow/candidate"
 	"github.com/viant/fluxor/internal/workflow/claim"
+	"github.com/viant/fluxor/internal/workflow/duetask"
 	"github.com/viant/fluxor/internal/workflow/entry"
 	"github.com/viant/fluxor/internal/workflow/findscope"
 	"github.com/viant/fluxor/internal/workflow/key"
@@ -32,16 +35,17 @@ import (
 	"github.com/viant/fluxor/internal/workflow/runlist"
 	"github.com/viant/fluxor/internal/workflow/scope"
 	"github.com/viant/fluxor/internal/workflow/start"
+	"github.com/viant/fluxor/internal/workflow/stephistory"
 	"github.com/viant/fluxor/internal/workflow/visitcount"
 	"github.com/viant/x"
 )
 
 // Database owns the workflow components. The caller owns the database connection pool.
 type Database struct {
-	entryReader, reviewReader exec.Reader
-	pool                      *sql.DB
-	runtime                   *druntime.Runtime
-	targets                   map[string]spec.Key
+	entryReader, reviewReader, cancelReader exec.Reader
+	pool                                    *sql.DB
+	runtime                                 *druntime.Runtime
+	targets                                 map[string]spec.Key
 }
 
 func NewDatabase(ctx context.Context, db *sql.DB) (*Database, error) {
@@ -51,7 +55,7 @@ func NewDatabase(ctx context.Context, db *sql.DB) (*Database, error) {
 	if err := db.PingContext(ctx); err != nil {
 		return nil, err
 	}
-	holders := []any{messagefiles.MessagefilesComponent{}, findscope.FindscopeComponent{}, scope.ScopeComponent{}, start.StartComponent{}, run.RunComponent{}, runlist.RunlistComponent{}, bindings.BindingsComponent{}, assignments.AssignmentsComponent{}, ready.ReadyComponent{}, candidate.CandidateComponent{}, claim.ClaimComponent{}, lease.LeaseComponent{}, entry.EntryComponent{}, review.ReviewComponent{}, visitcount.VisitcountComponent{}}
+	holders := []any{duetask.DuetaskComponent{}, cancelstate.CancelstateComponent{}, agentinput.AgentinputComponent{}, messagefiles.MessagefilesComponent{}, findscope.FindscopeComponent{}, scope.ScopeComponent{}, start.StartComponent{}, run.RunComponent{}, runlist.RunlistComponent{}, stephistory.StephistoryComponent{}, bindings.BindingsComponent{}, assignments.AssignmentsComponent{}, ready.ReadyComponent{}, candidate.CandidateComponent{}, claim.ClaimComponent{}, lease.LeaseComponent{}, entry.EntryComponent{}, review.ReviewComponent{}, visitcount.VisitcountComponent{}}
 	reflected, err := bootstrap.ReflectPackages(bootstrap.LinkedPackagePaths(holders))
 	if err != nil {
 		return nil, err
@@ -71,7 +75,7 @@ func NewDatabase(ctx context.Context, db *sql.DB) (*Database, error) {
 		return nil, err
 	}
 	targets := make(map[string]spec.Key)
-	var entryReader, reviewReader exec.Reader
+	var entryReader, reviewReader, cancelReader exec.Reader
 	var entries []*registry.RegisteredComponent
 	for _, source := range reflected.Components {
 		component, err := source.Resolve(source.LinkedInputType, source.LinkedOutputType)
@@ -115,6 +119,9 @@ func NewDatabase(ctx context.Context, db *sql.DB) (*Database, error) {
 		if component.Key.Name == "entry" {
 			entryReader = entry.Reader
 		}
+		if component.Key.Name == "cancelstate" {
+			cancelReader = entry.Reader
+		}
 		if component.Key.Name == "review" {
 			reviewReader = entry.Reader
 		}
@@ -128,7 +135,7 @@ func NewDatabase(ctx context.Context, db *sql.DB) (*Database, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Database{entryReader: entryReader, reviewReader: reviewReader, pool: db, runtime: rt, targets: targets}, nil
+	return &Database{entryReader: entryReader, reviewReader: reviewReader, cancelReader: cancelReader, pool: db, runtime: rt, targets: targets}, nil
 }
 
 func (d *Database) invoke(ctx context.Context, method, name string, input any) (any, error) {

@@ -1,0 +1,31 @@
+init:
+  runDir: $params.runDir
+  project: $params.project
+pipeline:
+  host:
+    action: run
+    request: '@../../common/serve'
+    sharedState: true
+    params:
+      runDir: $runDir
+      revision: timed-review
+      definition: ${project}/e2e/regression/cases/016_review_timeout/definition.json
+  open:
+    action: run
+    request: '@../../common/open_review'
+    sharedState: true
+    failOnAssertion: true
+    params: {startKey: timed-review}
+  restart:
+    action: run
+    request: '@../../common/serve'
+    sharedState: true
+    params:
+      runDir: $runDir
+      revision: without-deadline
+      definition: ${project}/e2e/regression/cases/012_review_material/definition.json
+  expire:
+    action: run
+    request: '@../../common/settle_timeout'
+    failOnAssertion: true
+    params: {runDir: '$runDir', id: '$runID', url: '$workflowURL', seconds: 2}

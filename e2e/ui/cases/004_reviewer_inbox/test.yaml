@@ -1,0 +1,171 @@
+init:
+  runDir: ${params.runDir}/reviewer
+  project: $params.project
+  browserPort: $params.port
+  builderURL: $params.baseURL
+  downloads: ${params.runDir}/downloads
+pipeline:
+  runtime:
+    action: run
+    request: '@../../common/runtime'
+    params: {runDir: '$runDir', project: '$project', dist: '${params.runDir}/dist'}
+  recordDownloads:
+    action: exec:run
+    strictCompletion: true
+    checkError: true
+    commands:
+      - node "${project}/e2e/ui/common/export.mjs" before "${downloads}" "${runDir}"
+  authorWorkflow:
+    action: webdriver:run
+    sessionID: localhost:${browserPort}
+    autoStart: false
+    browser: chrome
+    failureArtifacts:
+      directory: ${runDir}/artifacts/builder
+    commands:
+      - page.goto("$builderURL")
+      - expect(page.getByRole("button","Add task and step")).toBeVisible(30000)
+      - page.getByRole("button","Add task and step").click()
+      - page.getByLabel("Task ID").fill("release-review")
+      - page.getByRole("button","Place step").click()
+      - page.getByLabel("Assign to").selectOption("role")
+      - page.getByLabel("Assignee reference").fill("material-reviewers")
+      - page.getByRole("button","Add attachment port").click()
+      - page.getByLabel("Attachment port").fill("evidence")
+      - page.getByRole("button","Remove outcome done").click()
+      - page.getByLabel("New task outcome").fill("approve")
+      - page.getByRole("button","Add outcome").click()
+      - page.getByLabel("Next step for approve").selectOption("finish")
+      - page.getByLabel("Business state for approve").fill("approved-from-builder")
+      - page.getByLabel("Starting step").selectOption("release-review")
+      - page.getByRole("button","Export YAML").click()
+  publishFixture:
+    action: exec:run
+    strictCompletion: true
+    checkError: true
+    commands:
+      - node "${project}/e2e/ui/common/export.mjs" publish "${downloads}" "${runDir}"
+    extract:
+      - {key: hash, regExpr: 'fingerprint=([a-f0-9]{64})', required: true}
+    post:
+      publishedHash: ${Data.hash}
+  host:
+    action: run
+    request: '@../../../regression/common/serve'
+    sharedState: true
+    params:
+      runDir: $runDir
+      definition: ${runDir}/authored.json
+      revision: builder-1
+  openReview:
+    action: run
+    request: '@../../../regression/common/open_review'
+    sharedState: true
+    failOnAssertion: true
+  restartHost:
+    action: run
+    request: '@../../../regression/common/serve'
+    sharedState: true
+    params:
+      runDir: $runDir
+      definition: ${project}/e2e/regression/cases/007_human_decision/replacement.json
+      revision: replacement
+  browserReview:
+    action: webdriver:run
+    sessionID: localhost:${browserPort}
+    autoStart: false
+    browser: chrome
+    failureArtifacts:
+      directory: ${runDir}/artifacts
+    commands:
+      - page.goto("${workflowURL}/../test/inbox.html?dropDecisionReply")
+      - page.getByRole("button","release-review").click()
+      - expect(page.locator("ul[aria-label='Files to review']")).toContainText("doc://fixture/brief")
+      - expect(page.locator("ul[aria-label='Files to review']")).toContainText("revision 7")
+      - page.getByLabel("Decision note").fill("Verified revision 7")
+      - page.getByRole("button","approve").click()
+      - expect(page.getByRole("alert")).toContainText("Connection interrupted")
+      - page.getByRole("button","Retry decision").click()
+      - expect(page.getByText("Recorded approve.")).toBeVisible()
+      - page.getByLabel("Status").selectOption("completed")
+      - page.getByRole("button","release-review").click()
+      - expect(page.getByText("Decision · approve")).toBeVisible()
+      - page.getByRole("button","Visit history").click()
+      - expect(page.locator("section[aria-label='Visit history']")).toContainText("Verified revision 7")
+  decision:
+    action: dsunit:query
+    datastore: fluxor
+    SQL: |
+      SELECT CAST(d.outcome_key AS CHAR) AS outcome, CAST(d.actor_subject AS CHAR) AS actor, t.status,
+             CASE WHEN t.review_hash=d.reviewed_hash THEN 1 ELSE 0 END AS pinned
+      FROM workflow_decision d JOIN workflow_task t ON t.scope_id=d.scope_id AND t.task_id=d.task_id
+      WHERE HEX(t.run_id)=HEX('${runID}')
+    expect:
+      - {outcome: approve, actor: reviewer, status: completed, pinned: 1}
+  successor:
+    action: dsunit:query
+    datastore: fluxor
+    SQL: |
+      SELECT CAST(s.node_id AS CHAR) AS nextStep
+      FROM workflow_dispatch d JOIN workflow_step_run s
+        ON s.scope_id=d.scope_id AND s.run_id=d.run_id AND s.visit_id=d.visit_id
+      WHERE d.scope_id=X'${scopeHex}' AND HEX(d.run_id)=HEX('${runID}') AND d.status='ready'
+    expect:
+      - {nextStep: finish}
+  runTerminal:
+    action: exec:run
+    strictCompletion: true
+    checkError: true
+    commands:
+      - 'test "$("${runDir}/host" -dir "${runDir}" -claim 60s -enter)" = true'
+      - 'test "$("${runDir}/host" -dir "${runDir}" -claim 60s -enter)" = false'
+  completedRun:
+    action: http/runner:send
+    requests:
+      - URL: $workflowURL
+        Method: POST
+        Header:
+          Content-Type: [application/json]
+          Accept: [application/json]
+          Authorization: ['Bearer fixture-decisions-human']
+          MCP-Protocol-Version: ['2026-07-28']
+          Mcp-Method: [tools/call]
+          Mcp-Name: [workflow_get_run]
+        JSONBody:
+          jsonrpc: '2.0'
+          id: completed
+          method: tools/call
+          params:
+            name: workflow_get_run
+            arguments: {id: '$runID'}
+            _meta:
+              io.modelcontextprotocol/protocolVersion: '2026-07-28'
+              io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
+        expect:
+          Code: 200
+          JSONBody:
+            id: completed
+            result:
+              structuredContent:
+                id: $runID
+                revision: builder-1
+                fingerprint: $publishedHash
+                status: completed
+                version: 4
+                businessState: approved-from-builder
+  persisted:
+    action: dsunit:query
+    datastore: fluxor
+    SQL: |
+      SELECT r.status, CAST(r.business_state AS CHAR) AS state, LOWER(HEX(r.definition_hash)) AS fingerprint,
+             (SELECT COUNT(*) FROM workflow_decision a JOIN workflow_task t ON t.scope_id=a.scope_id AND t.task_id=a.task_id
+              WHERE t.scope_id=r.scope_id AND t.run_id=r.run_id) AS decisions,
+             (SELECT COUNT(*) FROM workflow_dispatch d WHERE d.scope_id=r.scope_id AND d.run_id=r.run_id AND d.status<>'delivered') AS outstanding
+      FROM workflow_run r WHERE r.scope_id=X'${scopeHex}' AND HEX(r.run_id)=HEX('${runID}')
+    expect:
+      - {status: completed, state: approved-from-builder, fingerprint: '$publishedHash', decisions: 1, outstanding: 0}
+  defer:
+    host:
+      action: process:stop
+      input: ${runDir}/host
+      signal: TERM

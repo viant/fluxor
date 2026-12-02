@@ -1,0 +1,292 @@
+init:
+  runDir: $params.runDir
+  project: $params.project
+pipeline:
+  host:
+    action: run
+    request: '@../../common/serve'
+    sharedState: true
+    params:
+      runDir: $runDir
+      definition: ${project}/e2e/regression/cases/012_review_material/definition.json
+      revision: review-1
+  openReview:
+    action: run
+    request: '@../../common/open_review'
+    sharedState: true
+    failOnAssertion: true
+  opened:
+    action: dsunit:query
+    datastore: fluxor
+    SQL: |
+      SELECT CAST(t.task_id AS CHAR) AS taskId, CAST(t.visit_id AS CHAR) AS visitId, LOWER(HEX(t.review_hash)) AS reviewed, t.status,
+             CASE WHEN LENGTH(e.event_bytes)>0 THEN 1 ELSE 0 END AS pinned
+      FROM workflow_task t JOIN workflow_event e ON e.scope_id=t.scope_id AND e.run_id=t.run_id AND e.visit_id=t.visit_id
+      WHERE t.scope_id=X'${scopeHex}' AND HEX(t.run_id)=HEX('${runID}') AND e.event_kind='task_opened'
+    expect:
+      - {status: pending, pinned: 1}
+    post:
+      taskID: ${Records[0].taskId}
+      visitID: ${Records[0].visitId}
+      reviewHash: ${Records[0].reviewed}
+  restart:
+    action: process:stop
+    signal: KILL
+    input: ${runDir}/host
+  replacement:
+    action: run
+    request: '@../../common/serve'
+    sharedState: true
+    params:
+      runDir: $runDir
+      definition: ${project}/e2e/regression/cases/007_human_decision/replacement.json
+      revision: review-2
+  publicOnly:
+    action: http/runner:send
+    requests:
+      - URL: $workflowURL
+        Method: POST
+        Header:
+          Content-Type: [application/json]
+          Accept: [application/json]
+          Authorization: ['Bearer fixture-decisions-observer']
+          MCP-Protocol-Version: ['2026-07-28']
+          Mcp-Method: [tools/call]
+          Mcp-Name: [workflow_get_assignment]
+        JSONBody:
+          jsonrpc: '2.0'
+          id: publicOnly
+          method: tools/call
+          params:
+            name: workflow_get_assignment
+            arguments: {id: '$taskID'}
+            _meta:
+              io.modelcontextprotocol/protocolVersion: '2026-07-28'
+              io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
+        expect:
+          Code: 200
+          JSONBody:
+            id: publicOnly
+            result:
+              structuredContent:
+                status: active
+                reviewHash: $reviewHash
+                "@length@references": 2
+                references:
+                  - {port: evidence, ordinal: 0, revision: '1', visibility: public, target: 'file://fixture/review.pdf'}
+                  - {port: evidence, ordinal: 3, kind: link, visibility: public, target: 'https://example.test/source'}
+                reviewIncomplete: true
+  reviewer:
+    action: http/runner:send
+    requests:
+      - URL: $workflowURL
+        Method: POST
+        Header:
+          Content-Type: [application/json]
+          Accept: [application/json]
+          Authorization: ['Bearer fixture-decisions-human']
+          MCP-Protocol-Version: ['2026-07-28']
+          Mcp-Method: [tools/call]
+          Mcp-Name: [workflow_get_assignment]
+        JSONBody:
+          jsonrpc: '2.0'
+          id: reviewer
+          method: tools/call
+          params:
+            name: workflow_get_assignment
+            arguments: {id: '$taskID'}
+            _meta:
+              io.modelcontextprotocol/protocolVersion: '2026-07-28'
+              io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
+        expect:
+          Code: 200
+          JSONBody:
+            id: reviewer
+            result:
+              structuredContent:
+                status: active
+                reviewHash: $reviewHash
+                "@length@references": 4
+                references:
+                  - {port: evidence, ordinal: 0, revision: '1', visibility: public, target: 'file://fixture/review.pdf'}
+                  - {port: evidence, ordinal: 1, revision: '1', visibility: private, target: 'file://fixture/review.xlsx'}
+                  - {port: evidence, ordinal: 2, kind: document, revision: '7', visibility: private, target: 'doc://fixture/brief'}
+                  - {port: evidence, ordinal: 3, kind: link, visibility: public, target: 'https://example.test/source'}
+  approve:
+    action: http/runner:send
+    requests:
+      - URL: $workflowURL
+        Method: POST
+        Header:
+          Content-Type: [application/json]
+          Accept: [application/json]
+          Authorization: ['Bearer fixture-decisions-human']
+          MCP-Protocol-Version: ['2026-07-28']
+          Mcp-Method: [tools/call]
+          Mcp-Name: [workflow_respond]
+        JSONBody:
+          jsonrpc: '2.0'
+          id: approve
+          method: tools/call
+          params:
+            name: workflow_respond
+            arguments: {taskId: '$taskID', key: approve-material, outcome: approve, note: Reviewer memo, attachments: [{port: accepted, kind: document, target: 'doc://fixture/brief', revision: '7'}, {port: accepted, kind: link, target: 'https://example.test/source', visibility: public}], expectedStepVersion: 2, reviewHash: '$reviewHash'}
+            _meta:
+              io.modelcontextprotocol/protocolVersion: '2026-07-28'
+              io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
+        expect:
+          Code: 200
+          JSONBody:
+            id: approve
+            result:
+              structuredContent:
+                outcome: approve
+  history:
+    action: http/runner:send
+    requests:
+      - URL: $workflowURL
+        Method: POST
+        Header:
+          Content-Type: [application/json]
+          Accept: [application/json]
+          Authorization: ['Bearer fixture-decisions-human']
+          MCP-Protocol-Version: ['2026-07-28']
+          Mcp-Method: [tools/call]
+          Mcp-Name: [workflow_get_assignment]
+        JSONBody:
+          jsonrpc: '2.0'
+          id: history
+          method: tools/call
+          params:
+            name: workflow_get_assignment
+            arguments: {id: '$taskID'}
+            _meta:
+              io.modelcontextprotocol/protocolVersion: '2026-07-28'
+              io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
+        expect:
+          Code: 200
+          JSONBody:
+            id: history
+            result:
+              structuredContent:
+                status: completed
+                outcome: approve
+                reviewHash: $reviewHash
+                "@length@references": 4
+                references:
+                  - {port: evidence, ordinal: 0, revision: '1', visibility: public, target: 'file://fixture/review.pdf'}
+                  - {port: evidence, ordinal: 1, revision: '1', visibility: private, target: 'file://fixture/review.xlsx'}
+                  - {port: evidence, ordinal: 2, kind: document, revision: '7', visibility: private, target: 'doc://fixture/brief'}
+                  - {port: evidence, ordinal: 3, kind: link, visibility: public, target: 'https://example.test/source'}
+  decision:
+    action: dsunit:query
+    datastore: fluxor
+    SQL: |
+      SELECT LOWER(HEX(d.reviewed_hash)) AS reviewed, t.status
+      FROM workflow_decision d JOIN workflow_task t ON t.scope_id=d.scope_id AND t.task_id=d.task_id
+      WHERE t.scope_id=X'${scopeHex}' AND HEX(t.task_id)=HEX('${taskID}')
+    expect:
+      - {reviewed: '$reviewHash', status: completed}
+
+  referenceKinds:
+    action: dsunit:query
+    datastore: fluxor
+    SQL: |
+      SELECT b.port_kind AS direction, v.value_kind AS kind,
+             CASE WHEN v.target_revision IS NULL AND v.target_hash IS NULL THEN 1 ELSE 0 END AS urlOnly,
+             COALESCE(LENGTH(v.target_hash),0) AS digestBytes
+      FROM workflow_value_binding b JOIN workflow_value v ON v.scope_id=b.scope_id AND v.run_id=b.run_id AND v.value_id=b.value_id
+      WHERE b.scope_id=X'${scopeHex}' AND HEX(b.run_id)=HEX('${runID}') AND v.value_kind IN ('document','link')
+      ORDER BY b.port_kind, v.value_kind
+    expect:
+      - {direction: input, kind: document, urlOnly: 0, digestBytes: 32}
+      - {direction: input, kind: link, urlOnly: 1, digestBytes: 0}
+      - {direction: output, kind: document, urlOnly: 0, digestBytes: 32}
+      - {direction: output, kind: link, urlOnly: 1, digestBytes: 0}
+
+  reviewerVisit:
+    action: run
+    request: '@visit'
+    failOnAssertion: true
+    params:
+      url: $workflowURL
+      token: fixture-decisions-human
+      run: $runID
+      visit: $visitID
+      expected:
+        result:
+          structuredContent:
+            runId: $runID
+            visitId: $visitID
+            visit: 1
+            step: review
+            status: completed
+            outcome: approve
+            note: Reviewer memo
+            '@length@references': 2
+            references:
+              - {direction: output, port: accepted, ordinal: 0, visibility: private, target: 'doc://fixture/brief'}
+              - {direction: output, port: accepted, ordinal: 1, visibility: public, target: 'https://example.test/source'}
+  observerVisit:
+    action: run
+    request: '@visit'
+    failOnAssertion: true
+    params:
+      url: $workflowURL
+      token: fixture-decisions-observer
+      run: $runID
+      visit: $visitID
+      hideNote: true
+      expected:
+        result:
+          structuredContent:
+            visitId: $visitID
+            status: completed
+            outcome: approve
+            '@length@references': 1
+            references:
+              - {direction: output, port: accepted, ordinal: 1, visibility: public, target: 'https://example.test/source'}
+  delegatedVisit:
+    action: run
+    request: '@visit'
+    failOnAssertion: true
+    params:
+      url: $workflowURL
+      token: fixture-decisions-agent
+      run: $runID
+      visit: $visitID
+      hideNote: true
+      hideOutcome: true
+      expected: {result: {structuredContent: {step: review, status: completed}}}
+  delegatedAssignment:
+    action: run
+    request: '@visit'
+    failOnAssertion: true
+    params:
+      url: $workflowURL
+      token: fixture-decisions-agent
+      method: workflow_get_assignment
+      args: {id: '$taskID'}
+      hideNote: true
+      hideOutcome: true
+      expected: {result: {structuredContent: {id: '$taskID', status: completed}}}
+  wrongAccount:
+    action: run
+    request: '@visit'
+    failOnAssertion: true
+    params:
+      url: $workflowURL
+      token: fixture-account-b
+      run: $runID
+      visit: $visitID
+      expected: {error: {code: -32004}}
+  wrongRun:
+    action: run
+    request: '@visit'
+    failOnAssertion: true
+    params:
+      url: $workflowURL
+      token: fixture-decisions-human
+      run: other-run
+      visit: $visitID
+      expected: {error: {code: -32004}}

@@ -14,6 +14,8 @@
 #define($_ = $ActorHex<string>(query/actorHex).Required())
 #define($_ = $Policy<string>(query/policy).Required())
 
+#define($_ = $EventHex<string>(query/eventHex))
+
 #define($_ = $Status<string>(output/status))
 
-$dml.Execute("INSERT INTO workflow_event (scope_id,run_id,visit_id,sequence_no,event_kind,actor_subject,policy_ref,recorded_at) VALUES (UNHEX(?),UNHEX(?),UNHEX(?),?,?,UNHEX(?),?,CURRENT_TIMESTAMP)", $Input.ScopeHex, $Input.RunHex, $Input.VisitHex, $Input.Sequence, $Input.EventKind, $Input.ActorHex, $Input.Policy)
+$dml.Execute("INSERT INTO workflow_event (scope_id,run_id,visit_id,sequence_no,event_kind,actor_subject,policy_ref,event_bytes,recorded_at) VALUES (UNHEX(?),UNHEX(?),UNHEX(NULLIF(?,'')),?,?,UNHEX(?),?,UNHEX(NULLIF(?,'')),CURRENT_TIMESTAMP)", $Input.ScopeHex, $Input.RunHex, $Input.VisitHex, $Input.Sequence, $Input.EventKind, $Input.ActorHex, $Input.Policy, $Input.EventHex)

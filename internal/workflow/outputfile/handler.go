@@ -16,7 +16,7 @@ func NewOutputfileHandlerQueueStatement(data any, input *OutputfileInput, output
 	if !ok {
 		return fmt.Errorf("native buffered statement capability unavailable")
 	}
-	return capability.Execute("INSERT INTO workflow_value(scope_id,run_id,value_id,producer_visit,value_kind,visibility,owner_subject,policy_ref,target_ref,target_revision,target_hash,created_at) VALUES(UNHEX(?),UNHEX(?),UNHEX(?),UNHEX(?),'attachment',?,UNHEX(?),?,?,UNHEX(?),UNHEX(?),CURRENT_TIMESTAMP)", input.ScopeHex, input.RunHex, input.ValueHex, input.VisitHex, input.Visibility, input.OwnerHex, input.Policy, input.Target, input.RevisionHex, input.HashHex)
+	return capability.Execute("INSERT INTO workflow_value(scope_id,run_id,value_id,producer_visit,value_kind,visibility,owner_subject,policy_ref,target_ref,target_revision,target_hash,created_at) VALUES(UNHEX(?),UNHEX(?),UNHEX(?),UNHEX(?),?,?,UNHEX(?),?,?,UNHEX(NULLIF(?,'')),UNHEX(NULLIF(?,'')),CURRENT_TIMESTAMP)", input.ScopeHex, input.RunHex, input.ValueHex, input.VisitHex, input.Kind, input.Visibility, input.OwnerHex, input.Policy, input.Target, input.RevisionHex, input.HashHex)
 }
 
 type _NewOutputfileHandlerStatement struct{}

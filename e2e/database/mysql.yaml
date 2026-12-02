@@ -7,28 +7,19 @@ pipeline:
     commands:
       - umask 077 && openssl rand -hex 24 > "${runDir}/mysql.password"
   mysql:
-    action: docker:run
-    name: ${mysqlID}
-    image: public.ecr.aws/docker/library/mysql@sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b
-    reuse: false
-    config:
-      Cmd: ["mysqld", "--performance-schema=OFF", "--innodb-buffer-pool-size=48M", "--max-connections=24"]
-      Env: ["MYSQL_ROOT_PASSWORD_FILE=/run/secrets/mysql-password", "MYSQL_DATABASE=fluxor"]
-      Labels:
-        com.docker.compose.project: fluxor-e2e
-        com.docker.compose.service: mysql
-      ExposedPorts:
-        3306/tcp: {}
-    hostConfig:
-      PortBindings:
-        3306/tcp:
-          - HostIP: 127.0.0.1
-            HostPort: ''
-      Mounts:
-        - Type: bind
-          Source: ${runDir}/mysql.password
-          Target: /run/secrets/mysql-password
-          ReadOnly: true
+    action: exec:run
+    strictCompletion: true
+    checkError: true
+    timeoutMs: 300000
+    commands:
+      - >-
+        docker run --detach --pull=missing --name "${mysqlID}"
+        --label com.docker.compose.project=fluxor-e2e --label com.docker.compose.service=mysql
+        --publish 127.0.0.1::3306
+        --mount "type=bind,source=${runDir}/mysql.password,target=/run/secrets/mysql-password,readonly"
+        --env MYSQL_ROOT_PASSWORD_FILE=/run/secrets/mysql-password --env MYSQL_DATABASE=fluxor
+        public.ecr.aws/docker/library/mysql@sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b
+        mysqld --performance-schema=OFF --innodb-buffer-pool-size=48M --max-connections=24
   port:
     action: exec:run
     strictCompletion: true
@@ -51,7 +42,7 @@ pipeline:
     action: dsunit:register
     datastore: fluxor
     ping: true
-    timeoutMs: 300000
+    timeoutMs: 900000
     config:
       driver: mysql
       dsn: 'root:$TrimSpace(${mysqlPassword})@tcp(127.0.0.1:${mysqlPort})/fluxor?parseTime=true&timeout=5s'

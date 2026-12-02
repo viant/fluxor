@@ -15,6 +15,7 @@ import (
 	"github.com/viant/fluxor/internal/workflow/outputslot"
 	"github.com/viant/fluxor/internal/workflow/pollagent"
 	"github.com/viant/fluxor/internal/workflow/recordattempt"
+	"github.com/viant/fluxor/workflow/definition"
 )
 
 // AgentRequest is the immutable, admission-pinned contract for one logical agent turn.
@@ -38,6 +39,17 @@ type AgentResult struct {
 	ErrorCode string                     `json:"errorCode,omitempty"`
 }
 
+// AgentAttachmentAuthority authorizes a returned reference for this exact execution.
+// Return ErrAttachment on denial and a different error for a retryable authority failure.
+type AgentAttachmentAuthority interface {
+	AdmitAgentAttachment(context.Context, AgentExecution, AttachmentInput) (*AdmittedAttachment, error)
+}
+
+type agentCompletion struct {
+	AgentResult
+	files []admittedFile
+}
+
 // AgentExecutor uses the host's current execution authorization and the exact
 // pinned agent and playbook. Lookup returns nil only on authoritative absence.
 // Ensure deduplicates concurrent submissions by scoped dispatch ID.
@@ -46,7 +58,7 @@ type AgentExecutor interface {
 	EnsureAgent(context.Context, AgentExecution) (*AgentResult, error)
 }
 
-func agentRequest(row *entry.Entry, graph *Definition, step Step) ([]byte, error) {
+func agentRequest(row *entry.Entry, graph *Definition, step Step) (*AgentRequest, error) {
 	var cp struct {
 		Inputs    map[string]json.RawMessage
 		Executors map[string]ExecutorPin
@@ -67,7 +79,7 @@ func agentRequest(row *entry.Entry, graph *Definition, step Step) ([]byte, error
 		}
 		req.Inputs[port] = val
 	}
-	return json.Marshal(req)
+	return &req, nil
 }
 func queueAgent(data *dml.Data, l *DispatchLease, payload []byte) error {
 	attempt := &beginattempt.BeginattemptInput{ScopeHex: hex.EncodeToString(l.ScopeID), RunHex: hexText(l.RunID), VisitHex: hexText(l.VisitID)}
@@ -86,15 +98,8 @@ func (s *Service) runAgent(ctx context.Context, l *DispatchLease) error {
 	if err != nil {
 		return err
 	}
-	prepared, err := agentRequest(v.row, v.graph, v.step)
+	request, err := s.agentExecution(ctx, v)
 	if err != nil {
-		return err
-	}
-	if !bytes.Equal(prepared, v.row.RequestBytes) || v.row.AttemptStatus == nil {
-		return errors.New("workflow agent attempt differs from its admitted request")
-	}
-	request := AgentExecution{Principal: v.principal(), RunID: l.RunID, VisitID: l.VisitID, DispatchID: l.DispatchID, RunPolicy: v.row.RunPolicy, StepPolicy: *v.row.PolicyRef}
-	if err := json.Unmarshal(prepared, &request.AgentRequest); err != nil {
 		return err
 	}
 	result, err := executor.LookupAgent(ctx, request)
@@ -120,11 +125,17 @@ func (s *Service) runAgent(ctx context.Context, l *DispatchLease) error {
 		return s.pollAgent(ctx, v, result)
 	}
 	var transition *effectTransition
-	confirmed := *result
+	confirmed := agentCompletion{AgentResult: *result}
 	switch result.Status {
 	case "completed":
 		_, ok := v.step.Transitions[result.Outcome]
-		if !ok || !validAgentOutputs(request.Outputs, result.Outputs) || result.ErrorCode != "" {
+		if ok && result.ErrorCode == "" {
+			confirmed.Outputs, confirmed.files, err = s.agentOutputs(ctx, request, l, result.Outputs)
+			if err != nil && !errors.Is(err, ErrAttachment) {
+				return err
+			}
+		}
+		if !ok || err != nil || result.ErrorCode != "" {
 			confirmed.Status, confirmed.ErrorCode, confirmed.Outputs = "failed", "invalid_agent_result", nil
 		} else {
 			transition, err = s.effectTransition(ctx, v, result.Outcome)
@@ -132,7 +143,7 @@ func (s *Service) runAgent(ctx context.Context, l *DispatchLease) error {
 				if !errors.Is(err, ErrDecisionInput) {
 					return err
 				}
-				confirmed.Status, confirmed.ErrorCode, confirmed.Outputs = "failed", "visit_limit", nil
+				confirmed.Status, confirmed.ErrorCode, confirmed.Outputs, confirmed.files = "failed", "visit_limit", nil, nil
 			}
 		}
 	case "failed":
@@ -146,39 +157,78 @@ func (s *Service) runAgent(ctx context.Context, l *DispatchLease) error {
 	return s.finishEffect(ctx, v, result.RunID, transition, &confirmed)
 }
 
-func validAgentOutputs(ports map[string]string, outputs map[string]json.RawMessage) bool {
-	if len(ports) != len(outputs) {
-		return false
+// Reference outputs share the named output contract with JSON values. The
+// provider supplies identity and ownership before the attempt can commit.
+func (s *Service) agentOutputs(ctx context.Context, request AgentExecution, lease *DispatchLease, outputs map[string]json.RawMessage) (map[string]json.RawMessage, []admittedFile, error) {
+	if len(request.Outputs) != len(outputs) {
+		return nil, nil, ErrAttachment
 	}
-	for port, kind := range ports {
+	inline := make(map[string]json.RawMessage)
+	var refs []AttachmentInput
+	for port, kind := range request.Outputs {
 		value := bytes.TrimSpace(outputs[port])
 		if !json.Valid(value) {
-			return false
+			return nil, nil, ErrAttachment
 		}
-		if kind == "json" {
+		if !definition.IsReferenceKind(kind) {
+			if !matchesJSONKind(value, kind) {
+				return nil, nil, ErrAttachment
+			}
+			inline[port] = outputs[port]
 			continue
 		}
-		var got string
-		switch value[0] {
-		case '"':
-			got = "string"
-		case '[':
-			got = "array"
-		case '{':
-			got = "object"
-		case 't', 'f':
-			got = "boolean"
-		case 'n':
-			got = "null"
-		default:
-			got = "number"
+		var ref struct {
+			Target     string
+			Revision   string
+			Visibility string
 		}
-		if got != kind {
-			return false
+		decoder := json.NewDecoder(bytes.NewReader(value))
+		decoder.DisallowUnknownFields()
+		if decoder.Decode(&ref) != nil || (kind != "link" && ref.Revision == "") {
+			return nil, nil, ErrAttachment
 		}
+		refs = append(refs, AttachmentInput{Port: port, Kind: kind, Target: ref.Target, Revision: ref.Revision, Visibility: ref.Visibility})
 	}
-	return true
+	if len(refs) == 0 {
+		return inline, nil, nil
+	}
+	normalized, err := normalizeAttachments(refs)
+	if err != nil {
+		return nil, nil, err
+	}
+	authority, ok := s.host.(AgentAttachmentAuthority)
+	if !ok {
+		return nil, nil, errors.New("workflow agent attachment authority unavailable")
+	}
+	files, err := resolveFiles(string(lease.ScopeID), lease.RunID, lease.VisitID, "output", normalized, func(input AttachmentInput) (*AdmittedAttachment, error) {
+		return authority.AdmitAgentAttachment(ctx, request, input)
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return inline, files, nil
 }
+
+func matchesJSONKind(value []byte, kind string) bool {
+	if kind == "json" {
+		return true
+	}
+	switch value[0] {
+	case '"':
+		return kind == "string"
+	case '[':
+		return kind == "array"
+	case '{':
+		return kind == "object"
+	case 't', 'f':
+		return kind == "boolean"
+	case 'n':
+		return false
+	default:
+		return kind == "number"
+	}
+}
+
 func (s *Service) pollAgent(ctx context.Context, v *effectVisit, result *AgentResult) error {
 	r, l := v.row, v.lease
 	return s.db.write(ctx, func(data *dml.Data) error {
@@ -189,11 +239,11 @@ func (s *Service) pollAgent(ctx context.Context, v *effectVisit, result *AgentRe
 		if err := s.confirmEffect(ctx, data, v, "ready", result.RunID); err != nil {
 			return err
 		}
-		return s.recordAgent(ctx, data, v, &AgentResult{RunID: result.RunID, TurnID: result.TurnID, Status: "running"})
+		return s.recordAgent(ctx, data, v, &agentCompletion{AgentResult: AgentResult{RunID: result.RunID, TurnID: result.TurnID, Status: "running"}})
 	})
 }
 
-func (s *Service) recordAgent(ctx context.Context, data *dml.Data, v *effectVisit, result *AgentResult) error {
+func (s *Service) recordAgent(ctx context.Context, data *dml.Data, v *effectVisit, result *agentCompletion) error {
 	l := v.lease
 	scope, run, visit := hex.EncodeToString(l.ScopeID), hexText(l.RunID), hexText(l.VisitID)
 	attempt := &recordattempt.RecordattemptInput{ScopeHex: scope, RunHex: run, VisitHex: visit, ResultStatus: result.Status, AgentRunHex: hexText(result.RunID), TurnHex: hexText(result.TurnID), ErrorHex: hexText(result.ErrorCode)}
@@ -223,5 +273,5 @@ func (s *Service) recordAgent(ctx context.Context, data *dml.Data, v *effectVisi
 			return err
 		}
 	}
-	return nil
+	return queueOutputFiles(data, scope, run, visit, result.files)
 }

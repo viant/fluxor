@@ -13,8 +13,10 @@
 #define($_ = $AssigneeKind<string>(query/assigneeKind).Required())
 #define($_ = $AssigneeHex<string>(query/assigneeHex).Required())
 #define($_ = $ReviewHex<string>(query/reviewHex).Required())
+#define($_ = $OpenedAt<string>(query/openedAt).Required())
+#define($_ = $ExpiresAt<string>(query/expiresAt))
 #define($_ = $StepVersion<int>(query/stepVersion).Required())
 
 #define($_ = $Status<string>(output/status))
 
-$dml.Execute("INSERT INTO workflow_task (scope_id,run_id,visit_id,task_id,assignee_kind,assignee_key,status,review_hash,expected_step_version,opened_at) VALUES (UNHEX(?),UNHEX(?),UNHEX(?),UNHEX(?),?,UNHEX(?),'pending',UNHEX(?),?,CURRENT_TIMESTAMP)", $Input.ScopeHex, $Input.RunHex, $Input.VisitHex, $Input.TaskHex, $Input.AssigneeKind, $Input.AssigneeHex, $Input.ReviewHex, $Input.StepVersion)
+$dml.Execute("INSERT INTO workflow_task (scope_id,run_id,visit_id,task_id,assignee_kind,assignee_key,status,review_hash,expected_step_version,opened_at,expires_at) VALUES (UNHEX(?),UNHEX(?),UNHEX(?),UNHEX(?),?,UNHEX(?),'pending',UNHEX(?),?,?,NULLIF(?,''))", $Input.ScopeHex, $Input.RunHex, $Input.VisitHex, $Input.TaskHex, $Input.AssigneeKind, $Input.AssigneeHex, $Input.ReviewHex, $Input.StepVersion, $Input.OpenedAt, $Input.ExpiresAt)

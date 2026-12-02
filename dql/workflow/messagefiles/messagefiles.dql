@@ -12,5 +12,6 @@
 #define($_ = $Port<[]byte>(query/port).Required())
 #define($_ = $Files<[]*File>(output/view))
 
-SELECT a.*, type(a,'File'), CAST(a.binding_id AS []byte), CAST(a.value_id AS []byte)
+SELECT a.*, type(a,'File'), CAST(a.binding_id AS []byte), CAST(a.value_id AS []byte),
+       CAST(a.value_kind AS string), CAST(a.target_revision AS []byte), CAST(a.target_hash AS []byte)
 FROM (${embed:sql/files.sql}) a

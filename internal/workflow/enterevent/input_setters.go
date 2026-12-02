@@ -78,3 +78,14 @@ func (input *EntereventInput) SetPolicy(value string) {
 	}
 	input.Has.Policy = true
 }
+
+func (input *EntereventInput) SetEventHex(value string) {
+	if input == nil {
+		return
+	}
+	input.EventHex = value
+	if input.Has == nil {
+		input.Has = &EntereventInputHas{}
+	}
+	input.Has.EventHex = true
+}

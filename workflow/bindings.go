@@ -31,10 +31,11 @@ type ReferenceAccess struct {
 	Reference                     BoundReference
 }
 
-func (s *Service) references(ctx context.Context, p Principal, scopeID, runID []byte, access RunAccess) ([]BoundReference, error) {
+func (s *Service) references(ctx context.Context, p Principal, scopeID, runID []byte, visitID string, access RunAccess, selected map[MessageFileID]bool) ([]BoundReference, error) {
 	in := &bindings.BindingsInput{}
 	in.SetScopeID(scopeID)
 	in.SetRunID(runID)
+	in.SetVisitHex(hex.EncodeToString([]byte(visitID)))
 	in.SetReadPrivate(0)
 	if access.ReadPrivateAttachments {
 		in.SetReadPrivate(1)
@@ -45,6 +46,9 @@ func (s *Service) references(ctx context.Context, p Principal, scopeID, runID []
 	}
 	var visible []BoundReference
 	for _, row := range out.(*bindings.BindingsOutput).Bindings {
+		if selected != nil && !selected[MessageFileID{BindingID: string(row.BindingId), ValueID: string(row.ValueId)}] {
+			continue
+		}
 		if row.Visibility == nil || row.PolicyRef == nil || row.TargetRef == nil || row.ValueKind == nil || row.PortKind == nil {
 			return nil, fmt.Errorf("incomplete workflow value binding")
 		}

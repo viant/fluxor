@@ -1,0 +1,138 @@
+init:
+  runDir: $params.runDir
+  project: $params.project
+pipeline:
+  host:
+    action: run
+    request: '@../../common/serve'
+    sharedState: true
+    params:
+      runDir: $runDir
+      definition: ${project}/e2e/regression/cases/013_review_rework/definition.json
+      revision: rework-1
+  start:
+    action: http/runner:send
+    requests:
+      - URL: $workflowURL
+        Method: POST
+        Header:
+          Content-Type: [application/json]
+          Accept: [application/json]
+          Authorization: ['Bearer fixture-decisions-human']
+          MCP-Protocol-Version: ['2026-07-28']
+          Mcp-Method: [tools/call]
+          Mcp-Name: [workflow_start]
+        JSONBody:
+          jsonrpc: '2.0'
+          id: start
+          method: tools/call
+          params:
+            name: workflow_start
+            arguments: {uri: 'workflow://example/document-review', key: rework-cycle}
+            _meta:
+              io.modelcontextprotocol/protocolVersion: '2026-07-28'
+              io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
+        expect:
+          Code: 200
+          JSONBody:
+            id: start
+            result:
+              structuredContent:
+                status: running
+                version: 1
+  admitted:
+    action: nop
+    init:
+      response: $AsMap($start.Responses[0].Body)
+      runID: $response.result.structuredContent.id
+  firstReview:
+    action: run
+    request: '@enter'
+    failOnAssertion: true
+    params: {directory: '$runDir', runID: '$runID', expectedStep: review, expectedVisit: 1}
+  requestChanges:
+    action: run
+    request: '@respond'
+    failOnAssertion: true
+    params:
+      runID: $runID
+      url: $workflowURL
+      step: review
+      visit: 1
+      outcome: revise
+      key: requestChanges
+      expected: {result: {structuredContent: {outcome: revise, runId: '$runID', reviewedVersion: 2}}}
+  amendment:
+    action: run
+    request: '@enter'
+    failOnAssertion: true
+    params: {directory: '$runDir', runID: '$runID', expectedStep: edit, expectedVisit: 1}
+  resubmit:
+    action: run
+    request: '@respond'
+    failOnAssertion: true
+    params:
+      runID: $runID
+      url: $workflowURL
+      step: edit
+      visit: 1
+      outcome: resubmit
+      key: resubmit
+      expected: {result: {structuredContent: {outcome: resubmit, runId: '$runID', reviewedVersion: 2}}}
+  secondReview:
+    action: run
+    request: '@enter'
+    failOnAssertion: true
+    params: {directory: '$runDir', runID: '$runID', expectedStep: review, expectedVisit: 2}
+  overLimit:
+    action: run
+    request: '@respond'
+    failOnAssertion: true
+    params:
+      runID: $runID
+      url: $workflowURL
+      step: review
+      visit: 2
+      outcome: revise
+      key: overLimit
+      expected: {error: {code: -32602, message: 'invalid workflow decision: visit limit for edit'}}
+  approveRevised:
+    action: run
+    request: '@respond'
+    failOnAssertion: true
+    params:
+      runID: $runID
+      url: $workflowURL
+      step: review
+      visit: 2
+      outcome: approve
+      key: approveRevised
+      expected: {result: {structuredContent: {outcome: approve, runId: '$runID', reviewedVersion: 2}}}
+  terminal:
+    action: run
+    request: '@enter'
+    failOnAssertion: true
+    params: {directory: '$runDir', runID: '$runID', expectedStep: finish, expectedVisit: 1}
+  result:
+    action: dsunit:query
+    datastore: fluxor
+    SQL: |
+      SELECT r.status, CAST(r.business_state AS CHAR) AS state, r.state_version AS version,
+             (SELECT COUNT(*) FROM workflow_dispatch d WHERE d.scope_id=r.scope_id AND d.run_id=r.run_id AND d.status<>'delivered') AS outstanding
+      FROM workflow_run r WHERE HEX(r.run_id)=HEX('${runID}')
+    expect:
+      - {status: completed, state: approved, version: 8, outstanding: 0}
+  history:
+    action: dsunit:query
+    datastore: fluxor
+    SQL: |
+      SELECT CAST(s.node_id AS CHAR) AS step, s.visit_no AS visit, s.status,
+             CAST(d.outcome_key AS CHAR) AS outcome,
+             CASE WHEN d.reviewed_hash=t.review_hash AND d.reviewed_version=t.expected_step_version THEN 1 ELSE 0 END AS reviewed
+      FROM workflow_task t JOIN workflow_step_run s ON s.scope_id=t.scope_id AND s.run_id=t.run_id AND s.visit_id=t.visit_id
+      JOIN workflow_decision d ON d.scope_id=t.scope_id AND d.task_id=t.task_id
+      WHERE HEX(t.run_id)=HEX('${runID}') ORDER BY s.visit_no, s.node_id
+    expect:
+      - {step: edit, visit: 1, status: completed, outcome: resubmit, reviewed: 1}
+      - {step: review, visit: 1, status: completed, outcome: revise, reviewed: 1}
+      - {step: review, visit: 2, status: completed, outcome: approve, reviewed: 1}

@@ -6,6 +6,7 @@ package bindings
 type BindingsInput struct {
 	ScopeID     []byte            `parameter:"ScopeID,kind=query,in=scopeId,dataType=[]byte,required=true"`
 	RunID       []byte            `parameter:"RunID,kind=query,in=runId,dataType=[]byte,required=true"`
+	VisitHex    string            `parameter:"VisitHex,kind=query,in=visitHex,dataType=string,required=true"`
 	ReadPrivate int               `parameter:"ReadPrivate,kind=query,in=readPrivate,dataType=int,required=true"`
 	Has         *BindingsInputHas `json:"-" setMarker:"true" sqlx:"-" typeName:"BindingsInputHas"`
 }
@@ -13,5 +14,6 @@ type BindingsInput struct {
 type BindingsInputHas struct {
 	ScopeID     bool
 	RunID       bool
+	VisitHex    bool
 	ReadPrivate bool
 }

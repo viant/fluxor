@@ -6,6 +6,7 @@ const {parse} = createRequire(new URL('../../../../ui/package.json', import.meta
 const [source, downloaded] = process.argv.slice(2);
 const expected = parse(await readFile(source, 'utf8'));
 expected.steps.approve.performer.ref = 'release-reviewers';
+expected.steps.approve.reviewAttachments = [{port: 'brief'}];
 for (let attempt = 0; ; attempt++) {
   try {
     assert.deepEqual(parse(await readFile(downloaded, 'utf8')), expected);

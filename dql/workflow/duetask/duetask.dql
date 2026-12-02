@@ -1,0 +1,14 @@
+#package('internal/workflow/duetask')
+
+#setting($_ = $input_type('DuetaskInput'))
+#setting($_ = $output_type('DuetaskOutput'))
+#setting($_ = $case_format('lc'))
+#setting($_ = $route('/internal/workflow/duetask', 'GET'))
+#setting($_ = $internal(true))
+#setting($_ = $connector('workflow'))
+
+#define($_ = $Work<[]*Work>(output/view))
+
+SELECT work.*, type(work,'Work'),
+       CAST(work.scope_id AS []byte), CAST(work.task_id AS []byte), CAST(work.expected_step_version AS int)
+FROM (${embed:sql/work.sql}) work

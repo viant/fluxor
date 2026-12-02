@@ -59,3 +59,52 @@ func TestAgentSampleUsesRuntimeOutputContract(t *testing.T) {
 		})
 	}
 }
+
+func TestPreviewFileRevision(t *testing.T) {
+	document := []byte(`{"schemaVersion":1,"start":"check","tasks":{"review":{"kind":"human","outcomes":["accept"]},"end":{"kind":"terminal"}},"steps":{"check":{"task":"review","reviewAttachments":[{"port":"brief"}],"performer":{"kind":"user","ref":"reviewer"},"transitions":{"accept":{"to":"done"}}},"done":{"task":"end"}}}`)
+	scenario := Scenario{Files: []SampleFile{
+		{Port: "brief", Name: "review.pdf", Revision: "r7", Content: "review-7"},
+		{Port: "brief", Kind: "document", Name: "brief", Revision: "r2", Content: "authored document"},
+		{Port: "brief", Kind: "link", URL: "https://example.test/source"},
+	}}
+	result, err := Run(context.Background(), "workflow://test/brief", "working", document, scenario)
+	require.NoError(t, err)
+	require.NotNil(t, result.Pending)
+	require.Len(t, result.Pending.References, 3)
+	ref := result.Pending.References[0]
+	require.EqualValues(t, []any{"preview://files/review.pdf", "r7", "private", false}, []any{ref.Target, ref.Revision, ref.Visibility, result.Pending.ReviewIncomplete})
+	documentRef, link := result.Pending.References[1], result.Pending.References[2]
+	require.EqualValues(t, []string{"document", "r2", "link", "https://example.test/source", "", ""}, []string{documentRef.Kind, documentRef.Revision, link.Kind, link.Target, link.Revision, link.Fingerprint})
+	scenario.Decisions = []Choice{{Step: "check", Outcome: "accept"}}
+	result, err = Run(context.Background(), "workflow://test/brief", "working", document, scenario)
+	require.NoError(t, err)
+	require.EqualValues(t, "completed", result.Run.Status)
+}
+
+func TestReviewAgentDocument(t *testing.T) {
+	doc := []byte(`{"schemaVersion":1,"start":"draft","tasks":{"draft":{"kind":"ai","outputs":{"brief":"document","summary":"string"},"outcomes":["ready"]},"review":{"kind":"human","outcomes":["approve"]},"done":{"kind":"terminal"}},"steps":{"draft":{"task":"draft","performer":{"kind":"agent","ref":"agent://editor"},"transitions":{"ready":{"to":"review"}}},"review":{"task":"review","performer":{"kind":"role","ref":"reviewers"},"reviewAttachments":[{"step":"draft","port":"brief"}],"transitions":{"approve":{"to":"done"}}},"done":{"task":"done"}}}`)
+	input := SampleFile{Kind: "document", Name: "brief", Revision: "7", Content: "first draft", Port: "brief"}
+	sample := AgentSample{Step: "draft", Outcome: "ready", Outputs: map[string]json.RawMessage{"summary": json.RawMessage(`"ready for review"`)}, Files: []SampleFile{input}}
+	scenario := Scenario{AgentResults: []AgentSample{sample}}
+	run := func() *Result {
+		r, err := Run(context.Background(), "workflow://document", "v1", doc, scenario)
+		require.NoError(t, err)
+		return r
+	}
+	result := run()
+	require.NotNil(t, result.Pending)
+	require.False(t, result.Pending.ReviewIncomplete)
+	require.Len(t, result.Pending.References, 1)
+	ref := result.Pending.References[0]
+	require.Equal(t, []string{"document", "preview://files/brief", "7", "private"}, []string{ref.Kind, ref.Target, ref.Revision, ref.Visibility})
+	scenario.Decisions = []Choice{{Step: "review", Outcome: "approve"}}
+	require.Equal(t, "completed", run().Run.Status)
+	// A run input owned by the author cannot be returned under the agent's authority.
+	scenario.Files = []SampleFile{input}
+	scenario.Decisions = nil
+	scenario.AgentResults[0].Files = nil
+	scenario.AgentResults[0].Outputs["brief"] = json.RawMessage(`{"target":"preview://files/brief","revision":"7"}`)
+	result = run()
+	require.Equal(t, "failed", result.Run.Status)
+	require.Nil(t, result.Pending)
+}

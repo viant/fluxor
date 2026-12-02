@@ -49,3 +49,20 @@ export function placeTask(doc, taskID) {
   if (kind === 'ai') step.performer = {kind: 'agent', ref: ''};
   return {id, doc: {...doc, steps: {...doc.steps, [id]: step}}};
 }
+
+// An output is available on entry only when every route to the consumer visits its producer.
+export function precedingSteps(doc, consumer) {
+  function bypasses(producer) {
+    const pending = [doc.start];
+    const seen = new Set([producer]);
+    while (pending.length) {
+      const id = pending.pop();
+      if (seen.has(id)) continue;
+      if (id === consumer) return true;
+      seen.add(id);
+      for (const edge of Object.values(doc.steps[id]?.transitions || {})) pending.push(edge?.to);
+    }
+    return false;
+  }
+  return Object.keys(doc.steps).filter(id => id !== consumer && !bypasses(id));
+}

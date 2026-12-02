@@ -61,7 +61,7 @@ func New(ctx context.Context, svc *workflow.Service, resolve ResolvePrincipal) (
 		}); err != nil {
 			return err
 		}
-		if err := protocol.RegisterTool[*GetRequest, *workflow.AssignmentDetail](h.Registry, "workflow_get_assignment", "Read your assignment and the outcomes declared by its pinned workflow revision.", func(ctx context.Context, in *GetRequest) (*schema.CallToolResult, *jsonrpc.Error) {
+		if err := protocol.RegisterTool[*GetRequest, *workflow.AssignmentDetail](h.Registry, "workflow_get_assignment", "Read your assignment, its available outcomes and the selected review materials you can access. A task with reviewIncomplete requires access to additional material before you can respond.", func(ctx context.Context, in *GetRequest) (*schema.CallToolResult, *jsonrpc.Error) {
 			p, err := resolve(ctx)
 			if err != nil {
 				return nil, jsonrpc.NewError(-32001, "authentication required", nil)
@@ -82,6 +82,30 @@ func New(ctx context.Context, svc *workflow.Service, resolve ResolvePrincipal) (
 				return nil, jsonrpc.NewError(jsonrpc.InvalidParams, "workflow decision required", nil)
 			}
 			return result(svc.Respond(ctx, p, *in))
+		}); err != nil {
+			return err
+		}
+		if err := protocol.RegisterTool[*workflow.StepRunRequest, *workflow.StepRun](h.Registry, "workflow_get_step_run", "Read one workflow visit and the decision, note and bound artifact references visible to you.", func(ctx context.Context, in *workflow.StepRunRequest) (*schema.CallToolResult, *jsonrpc.Error) {
+			p, err := resolve(ctx)
+			if err != nil {
+				return nil, jsonrpc.NewError(-32001, "authentication required", nil)
+			}
+			if in == nil {
+				return nil, jsonrpc.NewError(jsonrpc.InvalidParams, workflow.ErrInvalidStepQuery.Error(), nil)
+			}
+			return result(svc.GetStepRun(ctx, p, *in))
+		}); err != nil {
+			return err
+		}
+		if err := protocol.RegisterTool[*workflow.CancelRequest, *workflow.CancelReceipt](h.Registry, "workflow_cancel", "Cancel a workflow at its expected run version. Returns the committed version and external dispatches that may have already reached their provider.", func(ctx context.Context, in *workflow.CancelRequest) (*schema.CallToolResult, *jsonrpc.Error) {
+			p, err := resolve(ctx)
+			if err != nil {
+				return nil, jsonrpc.NewError(-32001, "authentication required", nil)
+			}
+			if in == nil {
+				return nil, jsonrpc.NewError(jsonrpc.InvalidParams, workflow.ErrCancelInput.Error(), nil)
+			}
+			return result(svc.Cancel(ctx, p, *in))
 		}); err != nil {
 			return err
 		}
@@ -107,13 +131,13 @@ func New(ctx context.Context, svc *workflow.Service, resolve ResolvePrincipal) (
 func result[T any](summary *T, err error) (*schema.CallToolResult, *jsonrpc.Error) {
 	if err != nil {
 		switch {
-		case errors.Is(err, workflow.ErrAttachment), errors.Is(err, workflow.ErrInvalidTaskQuery), errors.Is(err, workflow.ErrInvalidRunQuery), errors.Is(err, workflow.ErrDecisionInput):
+		case errors.Is(err, workflow.ErrCancelInput), errors.Is(err, workflow.ErrAttachment), errors.Is(err, workflow.ErrInvalidTaskQuery), errors.Is(err, workflow.ErrInvalidRunQuery), errors.Is(err, workflow.ErrInvalidStepQuery), errors.Is(err, workflow.ErrDecisionInput):
 			return nil, jsonrpc.NewError(jsonrpc.InvalidParams, err.Error(), nil)
 		case errors.Is(err, workflow.ErrRunNotFound), errors.Is(err, workflow.ErrRunDenied):
 			return nil, jsonrpc.NewError(-32004, "workflow run not found", nil)
-		case errors.Is(err, workflow.ErrDecisionDenied):
+		case errors.Is(err, workflow.ErrDecisionDenied), errors.Is(err, workflow.ErrCancelDenied):
 			return nil, jsonrpc.NewError(-32003, err.Error(), nil)
-		case errors.Is(err, workflow.ErrDecisionConflict):
+		case errors.Is(err, workflow.ErrCancelConflict), errors.Is(err, workflow.ErrDecisionConflict), errors.Is(err, workflow.ErrRevisionConflict):
 			return nil, jsonrpc.NewError(-32009, err.Error(), nil)
 		case errors.Is(err, workflow.ErrStartConflict):
 			return nil, jsonrpc.NewError(-32009, "workflow start key conflict", nil)

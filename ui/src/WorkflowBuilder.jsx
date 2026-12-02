@@ -1,9 +1,9 @@
 import React, {useMemo, useState} from 'react';
-import AgentPorts from './AgentPorts.jsx';
+import AgentPorts, {referenceTypes} from './AgentPorts.jsx';
 import WorkflowWindow from './WorkflowWindow.jsx';
 import WorkflowFiles from './WorkflowFiles.jsx';
 import WorkflowCanvas from './WorkflowCanvas.jsx';
-import {positions, placeTask} from './graph.js';
+import {positions, placeTask, precedingSteps} from './graph.js';
 
 export default function WorkflowBuilder({definition: doc, onChange, readOnly = false}) {
   const [selection, select] = useState('');
@@ -21,8 +21,8 @@ export default function WorkflowBuilder({definition: doc, onChange, readOnly = f
   const task = doc.tasks[step?.task];
   const change = next => { if (!readOnly) onChange(next); };
   const update = patch => change({...doc, steps: {...doc.steps, [selected]: {...step, ...patch}}});
-  const ports = step?.message?.attachments || [];
-  const updatePorts = attachments => update({message: {...step.message, attachments}});
+  const ports = (task?.kind === 'human' ? step.reviewAttachments : step?.message?.attachments) || [];
+  const updatePorts = attachments => update(task.kind === 'human' ? {reviewAttachments: attachments} : {message: {...step.message, attachments}});
   const editPort = (index, patch) => updatePorts(ports.map((port, i) => i === index ? {...port, ...patch} : port));
   const choose = id => { select(id); setOutcome(''); setError(''); };
   const close = () => { setMode(''); setName(''); setError(''); };
@@ -61,6 +61,13 @@ export default function WorkflowBuilder({definition: doc, onChange, readOnly = f
   }
   function move(id, x, y) {
     change({...doc, layout: {...doc.layout, steps: {...doc.layout?.steps, [id]: {x: Math.max(8, Math.round(x)), y: Math.max(8, Math.round(y))}}}});
+  }
+  const preceding = precedingSteps(doc, selected);
+  const producers = Object.create(null);
+  for (const id of preceding) {
+    const outputs = doc.tasks[doc.steps[id].task]?.outputs || {};
+    const inline = Object.entries(outputs).filter(([, kind]) => !referenceTypes.includes(kind));
+    if (inline.length) producers[id] = Object.fromEntries(inline);
   }
   const incoming = Object.values(doc.steps).some(s => Object.values(s.transitions || {}).some(e => e?.to === selected));
   function removeStep() {
@@ -101,18 +108,21 @@ export default function WorkflowBuilder({definition: doc, onChange, readOnly = f
         {task.kind === 'message' && <>
           <label>Recipient account user<input value={step.message?.recipient || ''} onChange={e => update({message: {...step.message, recipient: e.target.value}})}/></label>
           <label>Message body<textarea value={step.message?.body || ''} onChange={e => update({message: {...step.message, body: e.target.value}})}/></label>
+          <label>Outcome after delivery<select aria-label="Outcome after delivery" value={step.message?.deliveredOutcome || ''} onChange={e => update({message: {...step.message, deliveredOutcome: e.target.value}})}>
+            <option value="">{task.outcomes?.length === 1 ? task.outcomes[0] : 'Choose an outcome'}</option>
+            {(task.outcomes || []).map(label => <option key={label}>{label}</option>)}
+          </select></label>
+        </>}
+        {(task.kind === 'message' || task.kind === 'human') && <>
+          {task.kind === 'human' && <h4>Files to review</h4>}
           {ports.map((port, index) => <div key={index} className="fluxor-outcome">
             <label>Attachment source<select aria-label={`Attachment source ${index + 1}`} value={port.step || ''} onChange={e => editPort(index, {step: e.target.value})}>
-              <option value="">Run inputs</option>{steps.map(id => <option key={id} value={id}>{id}</option>)}
+              <option value="">Run inputs</option>{(task.kind === 'human' ? preceding : steps).map(id => <option key={id} value={id}>{id}</option>)}
             </select></label>
             <label>Attachment port<input value={port.port || ''} onChange={e => editPort(index, {port: e.target.value})}/></label>
             {!readOnly && <button type="button" onClick={() => updatePorts(ports.filter((_, i) => i !== index))}>Remove attachment port</button>}
           </div>)}
           {!readOnly && <button type="button" onClick={() => updatePorts([...ports, {port: ''}])}>Add attachment port</button>}
-          <label>Outcome after delivery<select aria-label="Outcome after delivery" value={step.message?.deliveredOutcome || ''} onChange={e => update({message: {...step.message, deliveredOutcome: e.target.value}})}>
-            <option value="">{task.outcomes?.length === 1 ? task.outcomes[0] : 'Choose an outcome'}</option>
-            {(task.outcomes || []).map(label => <option key={label}>{label}</option>)}
-          </select></label>
         </>}
         {task.kind === 'human' && <label>Assign to <select aria-label="Assign to" value={step.performer?.kind || 'role'} onChange={e => update({performer: {...step.performer, kind: e.target.value, ref: ''}})}>
           {['user', 'role', 'group'].map(k => <option key={k}>{k}</option>)}
@@ -120,8 +130,11 @@ export default function WorkflowBuilder({definition: doc, onChange, readOnly = f
         {['human','ai'].includes(task.kind) && <label>{task.kind === 'ai' ? 'Agent reference' : 'Assignee reference'}
           <input value={step.performer?.ref || ''} onChange={e => update({performer: {kind: task.kind === 'ai' ? 'agent' : 'role', ...step.performer, ref: e.target.value}})}/>
         </label>}
+        {task.kind === 'human' && <label>Review timeout (seconds) <input type="number" min="1" step="1" value={step.timeoutSeconds || ''}
+          onChange={e => update({timeoutSeconds: e.target.value === '' ? undefined : Number(e.target.value)})}/></label>}
         {task.kind === 'ai' && <label>Playbook reference <input value={step.performer?.playbook || ''} onChange={e => update({performer: {...step.performer, playbook: e.target.value}})}/></label>}
         {task.kind === 'ai' && <AgentPorts key={selected} readOnly={readOnly} inputs={step.inputs} outputs={task.outputs}
+          inputsFromSteps={step.inputsFromSteps} producers={producers} setInputsFromSteps={inputsFromSteps => update({inputsFromSteps})}
           setInputs={inputs => update({inputs})}
           setOutputs={outputs => change({...doc, tasks: {...doc.tasks, [step.task]: {...task, outputs}}})}/>}
         {task.kind !== 'terminal' && <><label>Maximum visits <input type="number" min="0" value={step.maxVisits ?? ''} onChange={e => update({maxVisits: Number(e.target.value)})}/></label>

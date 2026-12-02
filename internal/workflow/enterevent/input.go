@@ -11,6 +11,7 @@ type EntereventInput struct {
 	EventKind string              `parameter:"EventKind,kind=query,in=eventKind,dataType=string,required=true"`
 	ActorHex  string              `parameter:"ActorHex,kind=query,in=actorHex,dataType=string,required=true"`
 	Policy    string              `parameter:"Policy,kind=query,in=policy,dataType=string,required=true"`
+	EventHex  string              `parameter:"EventHex,kind=query,in=eventHex,dataType=string,required=false"`
 	Has       *EntereventInputHas `json:"-" setMarker:"true" sqlx:"-" typeName:"EntereventInputHas"`
 }
 
@@ -22,4 +23,5 @@ type EntereventInputHas struct {
 	EventKind bool
 	ActorHex  bool
 	Policy    bool
+	EventHex  bool
 }

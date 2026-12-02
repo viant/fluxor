@@ -33,20 +33,24 @@ type Task struct {
 }
 
 type Step struct {
-	Task        string                `json:"task"`
-	Message     *Message              `json:"message,omitempty"`
-	Performer   *Performer            `json:"performer,omitempty"`
-	Transitions map[string]Transition `json:"transitions,omitempty"`
-	Inputs      map[string]string     `json:"inputs,omitempty"`
-	MaxVisits   int                   `json:"maxVisits,omitempty"`
+	ReviewAttachments []OutputPort          `json:"reviewAttachments,omitempty"`
+	Task              string                `json:"task"`
+	Message           *Message              `json:"message,omitempty"`
+	Performer         *Performer            `json:"performer,omitempty"`
+	Transitions       map[string]Transition `json:"transitions,omitempty"`
+	Inputs            map[string]string     `json:"inputs,omitempty"`
+	InputsFromSteps   map[string]OutputPort `json:"inputsFromSteps,omitempty"`
+	TimeoutSeconds    uint32                `json:"timeoutSeconds,omitempty"`
+	MaxVisits         int                   `json:"maxVisits,omitempty"`
 }
 
-// Message identifies the recipient in the run's account and the text to deliver.
-// MessagePort selects a run input or the latest completed visit of a step.
-type MessagePort struct {
+// OutputPort names a port on a producing step. Message attachments can also select run inputs.
+type OutputPort struct {
 	Step string `json:"step,omitempty"`
 	Port string `json:"port"`
 }
+type MessagePort = OutputPort
+
 type Message struct {
 	Attachments      []MessagePort `json:"attachments,omitempty"`
 	Recipient        string        `json:"recipient"`
@@ -93,7 +97,7 @@ func (d *Definition) Validate() error {
 				return fmt.Errorf("task %q has invalid output port %q", id, port)
 			}
 			switch kind {
-			case "string", "number", "boolean", "object", "array", "json":
+			case "string", "number", "boolean", "object", "array", "json", "attachment", "document", "link":
 			default:
 				return fmt.Errorf("task %q has unsupported output type %q", id, kind)
 			}
@@ -123,8 +127,22 @@ func (d *Definition) Validate() error {
 		if !identifier(id, 255) || !ok {
 			return fmt.Errorf("invalid step %q or unknown task %q", id, step.Task)
 		}
+		if step.TimeoutSeconds > 0 && task.Kind != "human" {
+			return fmt.Errorf("step %q declares a review timeout without a human reviewer", id)
+		}
 		if step.Message != nil && task.Kind != "message" {
 			return fmt.Errorf("step %q cannot deliver a message", id)
+		}
+		if len(step.InputsFromSteps) > 0 && task.Kind != "ai" {
+			return fmt.Errorf("step %q binds an agent input without an AI task", id)
+		}
+		if len(step.ReviewAttachments) > 0 {
+			if task.Kind != "human" {
+				return fmt.Errorf("step %q declares review attachments without a human reviewer", id)
+			}
+			if err := d.validateAttachmentPorts(id, step.ReviewAttachments, true); err != nil {
+				return err
+			}
 		}
 		p := step.Performer
 		switch task.Kind {
@@ -136,13 +154,8 @@ func (d *Definition) Validate() error {
 			if p != nil || step.Message == nil || !identifier(step.Message.Recipient, 255) || !identifier(step.Message.Body, 65536) {
 				return fmt.Errorf("step %q requires a message recipient and body", id)
 			}
-			ports := map[MessagePort]bool{}
-			for _, port := range step.Message.Attachments {
-				_, exists := d.Steps[port.Step]
-				if !identifier(port.Port, 255) || ports[port] || (port.Step != "" && !exists) {
-					return fmt.Errorf("step %q contains an invalid message attachment port", id)
-				}
-				ports[port] = true
+			if err := d.validateAttachmentPorts(id, step.Message.Attachments, false); err != nil {
+				return err
 			}
 			if step.Message.DeliveredOutcome == "" && len(task.Outcomes) != 1 {
 				return fmt.Errorf("step %q requires a delivered outcome", id)
@@ -153,6 +166,17 @@ func (d *Definition) Validate() error {
 				}
 			}
 		case "ai":
+			for port, source := range step.InputsFromSteps {
+				producer, exists := d.Steps[source.Step]
+				kind, declared := d.Tasks[producer.Task].Outputs[source.Port]
+				_, duplicate := step.Inputs[port]
+				if !identifier(port, 255) || !exists || !declared || IsReferenceKind(kind) || duplicate {
+					return fmt.Errorf("step %q has invalid output source for input %q", id, port)
+				}
+				if source.Step == id || d.reachableWithout(id, source.Step) {
+					return fmt.Errorf("step %q can run before source %q produces input %q", id, source.Step, port)
+				}
+			}
 			for port, input := range step.Inputs {
 				if !identifier(port, 255) || !identifier(input, 255) {
 					return fmt.Errorf("step %q has invalid input binding", id)
@@ -245,3 +269,47 @@ func (d *Definition) Validate() error {
 }
 
 func identifier(s string, max int) bool { return len(s) <= max && strings.TrimSpace(s) != "" }
+
+// A required step output must exist on every route into the consuming step.
+func (d *Definition) reachableWithout(target, excluded string) bool {
+	pending := []string{d.Start}
+	seen := map[string]bool{excluded: true}
+	for len(pending) > 0 {
+		id := pending[len(pending)-1]
+		pending = pending[:len(pending)-1]
+		if seen[id] {
+			continue
+		}
+		if id == target {
+			return true
+		}
+		seen[id] = true
+		for _, edge := range d.Steps[id].Transitions {
+			pending = append(pending, edge.To)
+		}
+	}
+	return false
+}
+
+func (d *Definition) validateAttachmentPorts(id string, ports []OutputPort, requiredBefore bool) error {
+	seen := map[OutputPort]bool{}
+	for _, port := range ports {
+		source, exists := d.Steps[port.Step]
+		if !identifier(port.Port, 255) || seen[port] || (port.Step != "" && !exists) {
+			return fmt.Errorf("step %q contains an invalid attachment port", id)
+		}
+		if port.Step != "" && d.Tasks[source.Task].Kind == "ai" && !IsReferenceKind(d.Tasks[source.Task].Outputs[port.Port]) {
+			return fmt.Errorf("step %q selects an undeclared agent reference port %q", id, port.Port)
+		}
+		if requiredBefore && port.Step != "" && (port.Step == id || d.reachableWithout(id, port.Step)) {
+			return fmt.Errorf("step %q can run before attachment source %q", id, port.Step)
+		}
+		seen[port] = true
+	}
+	return nil
+}
+
+// IsReferenceKind reports whether an output binds an external artifact.
+func IsReferenceKind(kind string) bool {
+	return kind == "attachment" || kind == "document" || kind == "link"
+}

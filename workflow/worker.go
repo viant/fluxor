@@ -35,8 +35,12 @@ func (s *Service) WorkDispatch(ctx context.Context, scopeID, dispatchID []byte, 
 	return err == nil, err
 }
 
-// WorkNext takes one due dispatch from the shared queue.
+// WorkNext settles one overdue human review or executes one due dispatch.
 func (s *Service) WorkNext(ctx context.Context, ttl time.Duration) (bool, error) {
+	expired, err := s.db.expireNext(ctx)
+	if expired || err != nil {
+		return expired, err
+	}
 	lease, err := s.db.ClaimNext(ctx, ttl)
 	if err != nil || lease == nil {
 		return false, err
@@ -137,13 +141,20 @@ func (d *Database) Enter(ctx context.Context, lease *DispatchLease) error {
 		}
 	}
 	if kind == "ai" {
-		request, err = agentRequest(row, graph, step)
+		request, err = d.agentIntent(ctx, lease, row, graph, step)
+		if err != nil {
+			return err
+		}
+	}
+	var reviewBytes []byte
+	if len(step.ReviewAttachments) > 0 {
+		reviewBytes, err = d.pinReview(ctx, lease, step.ReviewAttachments)
 		if err != nil {
 			return err
 		}
 	}
 	return d.write(ctx, func(data *dml.Data) error {
-		if err := d.commitEntry(ctx, data, lease, row, step, runStatus, stepStatus, eventKind); err != nil {
+		if err := d.commitEntry(ctx, data, lease, row, step, runStatus, stepStatus, eventKind, reviewBytes); err != nil {
 			return err
 		}
 		if kind == "message" {
@@ -177,7 +188,7 @@ func (d *Database) write(ctx context.Context, apply func(*dml.Data) error) error
 	return err
 }
 
-func (d *Database) commitEntry(ctx context.Context, data *dml.Data, lease *DispatchLease, row *entry.Entry, step Step, runStatus, stepStatus, eventKind string) error {
+func (d *Database) commitEntry(ctx context.Context, data *dml.Data, lease *DispatchLease, row *entry.Entry, step Step, runStatus, stepStatus, eventKind string, reviewBytes []byte) error {
 	scopeHex, runHex, visitHex := hex.EncodeToString(lease.ScopeID), hex.EncodeToString(row.RunId), hex.EncodeToString(row.VisitId)
 	receipt := uuid.NewString()
 	claim := &deliver.DeliverInput{
@@ -209,11 +220,18 @@ func (d *Database) commitEntry(ctx context.Context, data *dml.Data, lease *Dispa
 		return err
 	}
 	if eventKind == "task_opened" {
-		reviewed := digest(string(row.DefinitionHash), string(row.CheckpointBytes), lease.RunID, lease.VisitID, fmt.Sprint(row.StepVersion+1))
+		reviewed := reviewFingerprint(row.DefinitionHash, row.CheckpointBytes, lease.RunID, lease.VisitID, row.StepVersion+1, reviewBytes)
 		task := &opentask.OpentaskInput{
 			ScopeHex: scopeHex, RunHex: runHex, VisitHex: visitHex, TaskHex: hex.EncodeToString([]byte(uuid.NewString())),
-			AssigneeKind: step.Performer.Kind, AssigneeHex: hex.EncodeToString([]byte(step.Performer.Ref)),
+			OpenedAt: owned.DatabaseTime, AssigneeKind: step.Performer.Kind, AssigneeHex: hex.EncodeToString([]byte(step.Performer.Ref)),
 			ReviewHex: hex.EncodeToString(reviewed[:]), StepVersion: row.StepVersion + 1,
+		}
+		if step.TimeoutSeconds > 0 {
+			opened, err := time.Parse(time.DateTime, owned.DatabaseTime)
+			if err != nil {
+				return fmt.Errorf("invalid task opening time: %w", err)
+			}
+			task.ExpiresAt = opened.Add(time.Duration(step.TimeoutSeconds) * time.Second).Format(time.DateTime)
 		}
 		if err = opentask.NewOpentaskHandlerQueueStatement(data, task, &opentask.OpentaskOutput{}); err != nil {
 			return err
@@ -221,7 +239,7 @@ func (d *Database) commitEntry(ctx context.Context, data *dml.Data, lease *Dispa
 	}
 	event := &enterevent.EntereventInput{
 		ScopeHex: scopeHex, RunHex: runHex, VisitHex: visitHex, Sequence: row.StateVersion + 1,
-		EventKind: eventKind, ActorHex: hex.EncodeToString(row.OwnerSubject), Policy: *row.PolicyRef,
+		EventHex: hex.EncodeToString(reviewBytes), EventKind: eventKind, ActorHex: hex.EncodeToString(row.OwnerSubject), Policy: *row.PolicyRef,
 	}
 	return enterevent.NewEntereventHandlerQueueStatement(data, event, &enterevent.EntereventOutput{})
 }

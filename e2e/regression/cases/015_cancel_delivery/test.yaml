@@ -1,0 +1,69 @@
+init:
+  runDir: $params.runDir
+  project: $params.project
+pipeline:
+  host:
+    action: run
+    request: '@../../common/serve'
+    sharedState: true
+    params:
+      runDir: $runDir
+      revision: cancel-delivery
+      definition: ${project}/e2e/regression/common/notice.json
+  open:
+    action: run
+    request: '@../../common/open_notice'
+    sharedState: true
+    failOnAssertion: true
+    params: {startKey: cancel-delivery, token: fixture-files-human}
+  interrupt:
+    action: run
+    request: '@../../common/lose_notice_receipt'
+    sharedState: true
+  cancel:
+    action: run
+    request: '@../../common/cancel_run'
+    failOnAssertion: true
+    params:
+      url: $workflowURL
+      token: fixture-files-human
+      id: $runID
+      version: 2
+      expected: {result: {structuredContent: {runId: '$runID', status: cancelled, version: 3, '@length@reconcile': 1, reconcile: [{kind: message, dispatchId: '$effectID'}]}}}
+  restart:
+    action: run
+    request: '@../../common/serve'
+    sharedState: true
+    params:
+      runDir: $runDir
+      revision: cancel-delivery-restart
+      definition: ${project}/e2e/regression/common/notice.json
+  recoverReceipt:
+    action: run
+    request: '@../../common/cancel_run'
+    failOnAssertion: true
+    params:
+      url: $workflowURL
+      token: fixture-files-human
+      id: $runID
+      version: 2
+      expected: {result: {structuredContent: {runId: '$runID', status: cancelled, version: 3, '@length@reconcile': 1, reconcile: [{kind: message, dispatchId: '$effectID'}]}}}
+  redelivery:
+    action: exec:run
+    strictCompletion: true
+    checkError: true
+    commands:
+      - 'test "$("${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${effectHex}" -enter)" = false'
+      - >-
+        test "$(sqlite3 "${runDir}/mailbox.db" "SELECT COUNT(*) || '|' || SUM(sends) FROM message WHERE HEX(dispatch)='${effectHex}'")" = "1|1"
+  verify:
+    action: dsunit:query
+    datastore: fluxor
+    SQL: |
+      SELECT r.status AS run_state, r.state_version, d.status AS dispatch, s.status AS visit,
+             (SELECT COUNT(*) FROM workflow_step_run step WHERE step.scope_id=r.scope_id AND step.run_id=r.run_id) AS visits
+      FROM workflow_run r JOIN workflow_dispatch d ON d.scope_id=r.scope_id AND d.run_id=r.run_id
+      JOIN workflow_step_run s ON s.scope_id=d.scope_id AND s.run_id=d.run_id AND s.visit_id=d.visit_id
+      WHERE d.scope_id=X'${scopeHex}' AND d.dispatch_id=X'${effectHex}' AND d.lease_token IS NULL AND d.lease_until IS NULL
+    expect:
+      - {run_state: cancelled, state_version: 3, dispatch: reconcile, visit: cancelled, visits: 1}

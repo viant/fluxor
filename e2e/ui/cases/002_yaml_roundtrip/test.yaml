@@ -14,6 +14,8 @@ pipeline:
       - page.locator("input[type=file]").setInputFiles("${fixture}/review.yml")
       - expect(page.getByRole("button","Select step approve")).toBeVisible()
       - page.getByLabel("Assignee reference").fill("release-reviewers")
+      - page.getByRole("button","Add attachment port").click()
+      - page.getByLabel("Attachment port").fill("brief")
       - page.locator("input[type=file]").setInputFiles("${fixture}/invalid.yaml")
       - expect(page.getByRole("alert")).toBeVisible()
       - expect(page.getByRole("button","Select step approve")).toBeVisible()
@@ -35,3 +37,4 @@ pipeline:
       - expect(page.getByRole("button","Select step finish")).toBeVisible(30000)
       - page.locator("input[type=file]").setInputFiles("${params.runDir}/downloads/workflow.yaml")
       - expect(page.getByLabel("Assignee reference")).toHaveValue("release-reviewers")
+      - expect(page.getByLabel("Attachment port")).toHaveValue("brief")

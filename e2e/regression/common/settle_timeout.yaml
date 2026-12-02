@@ -1,0 +1,67 @@
+pipeline:
+  readDeadline:
+    action: dsunit:query
+    datastore: fluxor
+    SQL: |
+      SELECT CAST(t.opened_at AS CHAR) AS opened, CAST(t.expires_at AS CHAR) AS deadline,
+             CAST(CURRENT_TIMESTAMP AS CHAR) AS observed, t.status AS task, r.status AS run_state
+      FROM workflow_task t JOIN workflow_run r ON r.scope_id=t.scope_id AND r.run_id=t.run_id
+      WHERE HEX(t.run_id)=HEX('${params.id}')
+    expect:
+      - {task: pending, run_state: waiting}
+    post:
+      opened: ${Records[0].opened}
+      dueAt: ${Records[0].deadline}
+      observed: ${Records[0].observed}
+  worker:
+    action: exec:run
+    strictCompletion: true
+    checkError: true
+    timeoutMs: 120000
+    commands:
+      - >-
+        python3 -c 'from datetime import datetime; import sys,time;
+        opened,due,now=map(datetime.fromisoformat,sys.argv[1:4]);
+        assert (due-opened).total_seconds()==int(sys.argv[4]);
+        time.sleep(max(0,(due-now).total_seconds()))'
+        "${opened}" "${dueAt}" "${observed}" "${params.seconds}"
+      - 'test "$("${params.runDir}/host" -dir "${params.runDir}" -claim 60s -enter)" = true'
+  runStatus:
+    action: http/runner:send
+    requests:
+      - URL: $params.url
+        Method: POST
+        Header:
+          Content-Type: [application/json]
+          Accept: [application/json]
+          Authorization: ['Bearer fixture-decisions-human']
+          MCP-Protocol-Version: ['2026-07-28']
+          Mcp-Method: [tools/call]
+          Mcp-Name: [workflow_get_run]
+        JSONBody:
+          jsonrpc: '2.0'
+          id: timeout
+          method: tools/call
+          params:
+            name: workflow_get_run
+            arguments: {id: '$params.id'}
+            _meta:
+              io.modelcontextprotocol/protocolVersion: '2026-07-28'
+              io.modelcontextprotocol/clientCapabilities: $AsMap('{}')
+        expect:
+          Code: 200
+          JSONBody:
+            result: {structuredContent: {id: '$params.id', status: failed, version: 3}}
+  persisted:
+    action: dsunit:query
+    datastore: fluxor
+    SQL: |
+      SELECT t.status AS task, s.status AS visit, s.step_version,
+             CASE WHEN s.ended_at IS NOT NULL AND r.ended_at IS NOT NULL THEN 1 ELSE 0 END AS ended,
+             (SELECT COUNT(*) FROM workflow_event e WHERE e.scope_id=t.scope_id AND e.run_id=t.run_id AND e.visit_id=t.visit_id AND e.event_kind='task_expired' AND e.sequence_no=r.state_version) AS timeouts,
+             (SELECT COUNT(*) FROM workflow_decision d WHERE d.scope_id=t.scope_id AND d.task_id=t.task_id) AS decisions,
+             (SELECT COUNT(*) FROM workflow_dispatch d WHERE d.scope_id=t.scope_id AND d.run_id=t.run_id AND d.status<>'delivered') AS outstanding
+      FROM workflow_task t JOIN workflow_step_run s ON s.scope_id=t.scope_id AND s.run_id=t.run_id AND s.visit_id=t.visit_id
+      JOIN workflow_run r ON r.scope_id=t.scope_id AND r.run_id=t.run_id WHERE HEX(t.run_id)=HEX('${params.id}')
+    expect:
+      - {task: expired, visit: expired, step_version: 3, ended: 1, timeouts: 1, decisions: 0, outstanding: 0}

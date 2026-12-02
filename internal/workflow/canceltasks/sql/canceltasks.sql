@@ -1,0 +1,1 @@
+$dml.Execute("UPDATE workflow_task SET status='cancelled' WHERE scope_id=UNHEX(?) AND run_id=UNHEX(?) AND status='pending'", $Input.ScopeHex, $Input.RunHex)
