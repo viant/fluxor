@@ -32,7 +32,7 @@ function readWorkflow(text) {
     if (!optionalText(step.failureOutcome) || !record(edges) || !Object.values(edges).every(edge => record(edge) && optionalText(edge.to) && optionalText(edge.businessState)) ||
         !record(actor) || ![actor.kind, actor.ref, actor.playbook].every(optionalText) ||
         !record(message) || ![message.recipient, message.body, message.deliveredOutcome].every(optionalText) ||
-        !portList(files) || !portList(step.reviewAttachments ?? []) ||
+        !portList(files) || !portList(step.reviewAttachments ?? []) || !portList(step.inputAttachments ?? []) ||
         (step.inputs != null && !stringMap(step.inputs)) ||
         (step.inputsFromSteps != null && !(record(step.inputsFromSteps) && Object.values(step.inputsFromSteps).every(
           ref => record(ref) && typeof ref.step === 'string' && typeof ref.port === 'string')))) {

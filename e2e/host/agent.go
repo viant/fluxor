@@ -34,13 +34,20 @@ func fixtureExecutor(performer *workflow.Performer) (workflow.ExecutorPin, error
 	return pin, nil
 }
 
-func (h workerHost) journal(ctx context.Context, req workflow.AgentExecution) (*sql.DB, error) {
+func (workerHost) AgentAttachmentSubject(_ context.Context, req workflow.AgentExecution) (string, error) {
 	if req.Principal.Scope != (workflow.Scope{Issuer: "fixture", Tenant: "tenant", Account: "account-b", Workspace: "workspace"}) || req.Principal.Subject != "reviewer" || req.RunPolicy != "review-team" || req.StepPolicy != "review-team" {
-		return nil, errors.New("agent unavailable")
+		return "", errors.New("agent unavailable")
 	}
 	pin, err := fixtureExecutor(&workflow.Performer{Ref: req.Executor.AgentURI, Playbook: req.Executor.PlaybookURI})
 	if err != nil || pin != req.Executor {
-		return nil, errors.New("executor revision unavailable")
+		return "", errors.New("executor revision unavailable")
+	}
+	return pin.AgentURI, nil
+}
+
+func (h workerHost) journal(ctx context.Context, req workflow.AgentExecution) (*sql.DB, error) {
+	if _, err := h.AgentAttachmentSubject(ctx, req); err != nil {
+		return nil, err
 	}
 	db, err := sql.Open("sqlite3", filepath.Join(h.dir, "agent.db")+"?_busy_timeout=5000")
 	if err != nil {
@@ -68,7 +75,7 @@ func (h workerHost) LookupAgent(ctx context.Context, req workflow.AgentExecution
 	if err != nil {
 		return nil, err
 	}
-	raw, err := json.Marshal(req.AgentRequest)
+	raw, err := marshalAgentExecution(req)
 	if err != nil {
 		return nil, err
 	}
@@ -101,7 +108,7 @@ func (h workerHost) EnsureAgent(ctx context.Context, req workflow.AgentExecution
 		return nil, err
 	}
 	defer db.Close()
-	raw, err := json.Marshal(req.AgentRequest)
+	raw, err := marshalAgentExecution(req)
 	if err != nil {
 		return nil, err
 	}
@@ -138,4 +145,11 @@ func (h workerHost) AdmitAgentAttachment(ctx context.Context, req workflow.Agent
 		return nil, workflow.ErrAttachment
 	}
 	return &workflow.AdmittedAttachment{Kind: input.Kind, Target: input.Target, Revision: input.Revision, Owner: req.Executor.AgentURI, PolicyRef: req.StepPolicy, Fingerprint: sha256.Sum256([]byte("reviewed draft revision 3"))}, nil
+}
+
+func marshalAgentExecution(req workflow.AgentExecution) ([]byte, error) {
+	return json.Marshal(struct {
+		workflow.AgentRequest
+		Attachments []workflow.BoundReference `json:"attachments,omitempty"`
+	}{req.AgentRequest, req.Attachments})
 }

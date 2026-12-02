@@ -142,3 +142,32 @@ func TestAgentFailureReview(t *testing.T) {
 		})
 	}
 }
+
+func TestAgentConsumesEarlierDocumentRevision(t *testing.T) {
+	doc := []byte(`{
+		"schemaVersion":1,"start":"draft",
+		"tasks":{"draft":{"kind":"ai","outputs":{"brief":"document"},"outcomes":["ready"]},"check":{"kind":"ai","outcomes":["accept"]},"finish":{"kind":"terminal"}},
+		"steps":{
+			"draft":{"task":"draft","performer":{"kind":"agent","ref":"agent://editor"},"transitions":{"ready":{"to":"check"}}},
+			"check":{"task":"check","performer":{"kind":"agent","ref":"agent://reviewer"},"inputAttachments":[{"step":"draft","port":"brief"},{"port":"source"}],"transitions":{"accept":{"to":"done"}}},
+			"done":{"task":"finish"}
+		}
+	}`)
+	scenario := Scenario{
+		Files: []SampleFile{{Port: "source", Kind: "link", URL: "https://example.test/source"}},
+		AgentResults: []AgentSample{
+			{Step: "draft", Outcome: "ready", Files: []SampleFile{{Port: "brief", Kind: "document", Name: "report", Revision: "7", Content: "draft revision seven"}}},
+			{Step: "check", Outcome: "accept"},
+		},
+	}
+	result, err := Run(context.Background(), "workflow://test/document-handoff", "1", doc, scenario)
+	require.NoError(t, err)
+	require.Equal(t, "completed", result.Run.Status)
+	require.Len(t, result.Path, 3)
+	require.Empty(t, result.Path[0].AgentAttachments)
+	files := result.Path[1].AgentAttachments
+	require.Len(t, files, 2)
+	require.Equal(t, []string{"brief", "preview://files/report", "7", "private"}, []string{files[0].Port, files[0].Target, files[0].Revision, files[0].Visibility})
+	require.NotEmpty(t, files[0].VisitID)
+	require.Equal(t, []string{"source", "https://example.test/source", ""}, []string{files[1].Port, files[1].Target, files[1].VisitID})
+}

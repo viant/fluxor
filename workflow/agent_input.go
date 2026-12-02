@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/viant/fluxor/internal/workflow/agentinput"
 	"github.com/viant/fluxor/internal/workflow/entry"
@@ -26,6 +27,12 @@ type AgentInputAuthority interface {
 	AuthorizeAgentInput(context.Context, AgentInputAccess) (bool, error)
 }
 
+// AgentAttachmentPrincipal resolves the account-scoped reader identity of this
+// pinned executor. The host verifies the execution before identifying a subject.
+type AgentAttachmentPrincipal interface {
+	AgentAttachmentSubject(context.Context, AgentExecution) (string, error)
+}
+
 type pinnedOutput struct {
 	Visit string `json:"visit"`
 	Value string `json:"value"`
@@ -34,6 +41,7 @@ type pinnedOutput struct {
 
 type agentIntent struct {
 	*AgentRequest
+	Files   []pinnedFile            `json:"files,omitempty"`
 	Sources map[string]pinnedOutput `json:"sources,omitempty"`
 }
 
@@ -73,6 +81,10 @@ func (d *Database) agentIntent(ctx context.Context, lease *DispatchLease, row *e
 		}
 		intent.Sources[port] = pinOutput(v)
 	}
+	intent.Files, err = d.pinFiles(ctx, lease, step.InputAttachments)
+	if err != nil {
+		return nil, err
+	}
 	return json.Marshal(intent)
 }
 
@@ -92,7 +104,7 @@ func (s *Service) agentExecution(ctx context.Context, v *effectVisit) (AgentExec
 	if err != nil {
 		return request, err
 	}
-	if !bytes.Equal(canonical, v.row.RequestBytes) || len(intent.Sources) != len(v.step.InputsFromSteps) || v.row.AttemptStatus == nil {
+	if !bytes.Equal(canonical, v.row.RequestBytes) || len(intent.Sources) != len(v.step.InputsFromSteps) || (len(intent.Files) == 0) != (len(v.step.InputAttachments) == 0) || v.row.AttemptStatus == nil {
 		return request, errors.New("workflow agent attempt differs from its admitted request")
 	}
 	l := v.lease
@@ -126,5 +138,41 @@ func (s *Service) agentExecution(ctx context.Context, v *effectVisit) (AgentExec
 		}
 		request.Inputs[port] = value.PayloadBytes
 	}
+	if len(intent.Files) > 0 {
+		request.Attachments, err = s.agentAttachments(ctx, request, l.ScopeID, intent.Files)
+		if err != nil {
+			return AgentExecution{}, err
+		}
+	}
 	return request, nil
+}
+
+func (s *Service) agentAttachments(ctx context.Context, req AgentExecution, scope []byte, files []pinnedFile) ([]BoundReference, error) {
+	authority, ok := s.host.(AgentAttachmentPrincipal)
+	if !ok {
+		return nil, errors.New("workflow agent attachment principal unavailable")
+	}
+	subject, err := authority.AgentAttachmentSubject(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	if !identifier(subject, 255) {
+		return nil, ErrRunDenied
+	}
+	initiator, complete, err := s.visiblePinnedFiles(ctx, req.Principal, scope, []byte(req.RunID), req.RunPolicy, files)
+	if err != nil {
+		return nil, err
+	}
+	if !complete {
+		return nil, ErrAttachment
+	}
+	reader := Principal{Scope: req.Principal.Scope, Subject: subject}
+	visible, complete, err := s.visiblePinnedFiles(ctx, reader, scope, []byte(req.RunID), req.RunPolicy, files)
+	if err != nil {
+		return nil, err
+	}
+	if !complete || !slices.Equal(initiator, visible) {
+		return nil, ErrAttachment
+	}
+	return visible, nil
 }

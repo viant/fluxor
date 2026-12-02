@@ -53,11 +53,12 @@ type Scenario struct {
 	Decisions    []Choice       `json:"decisions,omitempty"`
 }
 type Visit struct {
-	AgentSample *AgentSample      `json:"agentSample,omitempty"`
-	Message     *workflow.Message `json:"message,omitempty"`
-	Step        string            `json:"step"`
-	Kind        string            `json:"kind"`
-	Outcome     string            `json:"outcome,omitempty"`
+	AgentAttachments []workflow.BoundReference `json:"agentAttachments,omitempty"`
+	AgentSample      *AgentSample              `json:"agentSample,omitempty"`
+	Message          *workflow.Message         `json:"message,omitempty"`
+	Step             string                    `json:"step"`
+	Kind             string                    `json:"kind"`
+	Outcome          string                    `json:"outcome,omitempty"`
 }
 type Result struct {
 	PendingAgent *AgentWait                 `json:"pendingAgent,omitempty"`
@@ -184,6 +185,7 @@ func Run(ctx context.Context, uri, revision string, document []byte, scenario Sc
 				return nil, err
 			}
 			visit.AgentSample = &sample
+			visit.AgentAttachments = host.agentAttachments
 			if result.Run.Status == "failed" {
 				result.Path = append(result.Path, visit)
 				return result, nil
@@ -265,13 +267,14 @@ func Run(ctx context.Context, uri, revision string, document []byte, scenario Sc
 type sampleRevision struct{ target, revision string }
 
 type previewHost struct {
-	files         map[sampleRevision]workflow.AdmittedAttachment
-	sample        *AgentSample
-	agentDispatch string
-	agentResult   *workflow.AgentResult
-	revision      workflow.Revision
-	performer     workflow.Performer
-	lastMessage   *workflow.MessageDelivery
+	agentAttachments []workflow.BoundReference
+	files            map[sampleRevision]workflow.AdmittedAttachment
+	sample           *AgentSample
+	agentDispatch    string
+	agentResult      *workflow.AgentResult
+	revision         workflow.Revision
+	performer        workflow.Performer
+	lastMessage      *workflow.MessageDelivery
 }
 
 func (h *previewHost) registerFile(owner string, file SampleFile) (workflow.AttachmentInput, error) {
@@ -389,10 +392,22 @@ func (h *previewHost) EnsureAgent(_ context.Context, req workflow.AgentExecution
 		}
 		outputs[file.Port] = raw
 	}
+	h.agentAttachments = req.Attachments
 	h.agentDispatch = req.DispatchID
 	result.Outputs = outputs
 	h.agentResult = result
 	return h.agentResult, nil
+}
+
+func (h *previewHost) AgentAttachmentSubject(_ context.Context, req workflow.AgentExecution) (string, error) {
+	if h.sample == nil {
+		return "", workflow.ErrRunDenied
+	}
+	pin, ok := h.revision.Executors[h.sample.Step]
+	if !ok || req.Executor != pin {
+		return "", workflow.ErrRunDenied
+	}
+	return pin.AgentURI, nil
 }
 
 func (h *previewHost) AuthorizeAgentInput(_ context.Context, a workflow.AgentInputAccess) (bool, error) {

@@ -1,0 +1,69 @@
+init:
+  runDir: ${params.runDir}/agent-files
+  project: $params.project
+  browserPort: $params.port
+  builderURL: $params.baseURL
+  downloads: ${params.runDir}/downloads
+pipeline:
+  runtime:
+    action: run
+    request: '@../../common/runtime'
+    params: {runDir: '$runDir', project: '$project', dist: '${params.runDir}/dist'}
+  recordDownloads:
+    action: exec:run
+    strictCompletion: true
+    checkError: true
+    commands:
+      - node "${project}/e2e/ui/common/export.mjs" before "${downloads}" "${runDir}"
+  authorWorkflow:
+    action: webdriver:run
+    sessionID: localhost:${browserPort}
+    autoStart: false
+    browser: chrome
+    failureArtifacts:
+      directory: ${runDir}/artifacts/builder
+    commands:
+      - page.goto("$builderURL")
+      - expect(page.getByRole("button","Add task and step")).toBeVisible(30000)
+      - page.locator("input[type=file]").setInputFiles("${project}/e2e/ui/cases/008_agent_file_handoff/prepare.yaml")
+      - expect(page.getByRole("heading","Files for agent")).toBeVisible()
+      - page.getByRole("button","Add attachment port").click()
+      - page.locator(".fluxor-outcome:has(select[aria-label='Attachment source 2']) input").fill("evidence")
+      - page.getByLabel("Business state for ready").fill("reviewed")
+      - page.getByRole("button","Select step done").click()
+      - page.getByRole("button","Select step prepare").click()
+      - expect(page.locator(".fluxor-outcome:has(select[aria-label='Attachment source 2']) input")).toHaveValue("evidence")
+      - page.getByRole("button","Export YAML").click()
+  publishFixture:
+    action: exec:run
+    strictCompletion: true
+    checkError: true
+    commands:
+      - node "${project}/e2e/ui/common/export.mjs" publish "${downloads}" "${runDir}"
+    extract:
+      - {key: hash, regExpr: 'fingerprint=([a-f0-9]{64})', required: true}
+    post:
+      publishedHash: ${Data.hash}
+  host:
+    action: run
+    request: '@../../../regression/common/serve'
+    sharedState: true
+    params:
+      runDir: $runDir
+      definition: ${runDir}/authored.json
+      revision: builder-1
+  execute:
+    action: run
+    request: '@../../../regression/common/agent_file_handoff'
+    failOnAssertion: true
+    params: {runDir: '$runDir', project: '$project', url: '$workflowURL'}
+  snapshot:
+    action: dsunit:query
+    datastore: fluxor
+    SQL: SELECT LOWER(HEX(definition_hash)) AS fingerprint,status FROM workflow_run
+    expect: [{fingerprint: '$publishedHash', status: completed}]
+  defer:
+    host:
+      action: process:stop
+      input: ${runDir}/host
+      signal: TERM

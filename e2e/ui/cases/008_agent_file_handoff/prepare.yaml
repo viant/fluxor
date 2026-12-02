@@ -1,0 +1,12 @@
+schemaVersion: 1
+start: prepare
+tasks:
+  prepare: {kind: ai, outcomes: [ready]}
+  finish: {kind: terminal}
+steps:
+  prepare:
+    task: prepare
+    performer: {kind: agent, ref: 'agent://fixture/reviewer', playbook: 'playbook://fixture/review'}
+    inputAttachments: [{port: source}]
+    transitions: {ready: {to: done}}
+  done: {task: finish}

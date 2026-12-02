@@ -148,7 +148,11 @@ func (d *Database) Enter(ctx context.Context, lease *DispatchLease) error {
 	}
 	var reviewBytes []byte
 	if len(step.ReviewAttachments) > 0 {
-		reviewBytes, err = d.pinReview(ctx, lease, step.ReviewAttachments)
+		files, err := d.pinFiles(ctx, lease, step.ReviewAttachments)
+		if err != nil {
+			return err
+		}
+		reviewBytes, err = json.Marshal(files)
 		if err != nil {
 			return err
 		}

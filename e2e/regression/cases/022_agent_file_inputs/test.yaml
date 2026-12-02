@@ -1,0 +1,17 @@
+init:
+  project: $params.project
+  runDir: $params.runDir
+pipeline:
+  host:
+    action: run
+    request: '@../../common/serve'
+    sharedState: true
+    params:
+      runDir: $runDir
+      definition: ${project}/e2e/regression/cases/022_agent_file_inputs/definition.json
+      revision: agent-files
+  execute:
+    action: run
+    request: '@../../common/agent_file_handoff'
+    failOnAssertion: true
+    params: {runDir: '$runDir', project: '$project', url: '$workflowURL'}

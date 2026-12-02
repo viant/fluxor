@@ -20,6 +20,9 @@ An AI step can bind a run input by name or consume a typed output from an earlie
 
 An AI task can declare an output port as `document`, `attachment`, or `link`. For example, with `outputs: {draft: document}`, the executor returns `{"outputs":{"draft":{"target":"doc://design/brief","revision":"7"}}}` alongside its outcome and execution IDs. The host implements `workflow.AgentAttachmentAuthority` to authorize the pinned executor to attach the revision and to supply its digest, owner and policy. Visibility defaults to private. A human step can select this document with `reviewAttachments: [{step: prepare, port: draft}]`. An external link carries its URL without a revision or digest.
 
+An AI step selects files with `inputAttachments: [{port: evidence}, {step: prepare, port: draft}]`. Each port contributes its references in ordinal order. Fluxor pins their binding, value and revision identities when it queues the step. Before each executor lookup or submission it checks current access for both the initiator and the subject returned by the host’s `workflow.AgentAttachmentPrincipal`. The executor receives the complete selection in `AgentExecution.Attachments`. If any selected file becomes inaccessible or changes identity, the dispatch stops before the executor call.
+
+
 
 Use `workflow_list_runs` to page through visible runs in the current workspace. It accepts an optional workflow URI and execution status. Use `workflow_get_run` to read the details of a selected run.
 
@@ -64,6 +67,9 @@ endly -r=run -selector-mode=path -i=test_run_group_review driver=sqlite
 On Docker Desktop, set `DOCKER_HOST` to the active context’s socket if Endly cannot connect. The cases under `regression/cases` carry their own `test.yaml` and `dbsetup/fluxor` fixtures. They exercise the MCP host and check committed rows through an independent database connection. The human-dispatch case starts a review via MCP, delivers the notification to two fresh worker processes and verifies that the inbox contains one assignment. The rework case follows review → edit → review, rejects a second edit beyond the visit limit and approves the same pending task. It verifies all three decisions and their reviewed versions in SQL. Go and Python 3 are required for the host and worker race.
 
 The named-user, group and role cases use two interactive reviewer identities and the same subject in a second account. They change the fixture directory while a review is open, then check inbox visibility, decision access and the recorded actor. The role case races two authorized reviewers over HTTP. The headless group case leaves a review open across membership removal and completes it through the remaining member’s inbox.
+
+The agent file handoff case edits an AI step in headless Chromium and exports it to YAML. The runtime admits those exact definition bytes after YAML-to-JSON conversion. A worker sends a document revision, a PDF and a link to the fixture executor, loses the acknowledgment, and resumes in a fresh process. The case checks the submitted references, a single submission, the persisted terminal state and the admitted definition hash. The SQLite and Docker MySQL process suites use the same execution checks.
+
 
 ## Table of Contents
 

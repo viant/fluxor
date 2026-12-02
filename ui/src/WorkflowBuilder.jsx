@@ -21,8 +21,9 @@ export default function WorkflowBuilder({definition: doc, onChange, readOnly = f
   const task = doc.tasks[step?.task];
   const change = next => { if (!readOnly) onChange(next); };
   const update = patch => change({...doc, steps: {...doc.steps, [selected]: {...step, ...patch}}});
-  const ports = (task?.kind === 'human' ? step.reviewAttachments : step?.message?.attachments) || [];
-  const updatePorts = attachments => update(task.kind === 'human' ? {reviewAttachments: attachments} : {message: {...step.message, attachments}});
+  const portField = {human: 'reviewAttachments', ai: 'inputAttachments'}[task?.kind];
+  const ports = (portField ? step[portField] : step?.message?.attachments) || [];
+  const updatePorts = attachments => update(portField ? {[portField]: attachments} : {message: {...step.message, attachments}});
   const editPort = (index, patch) => updatePorts(ports.map((port, i) => i === index ? {...port, ...patch} : port));
   const choose = id => { select(id); setOutcome(''); setError(''); };
   const close = () => { setMode(''); setName(''); setError(''); };
@@ -114,11 +115,11 @@ export default function WorkflowBuilder({definition: doc, onChange, readOnly = f
             {(task.outcomes || []).map(label => <option key={label}>{label}</option>)}
           </select></label>
         </>}
-        {(task.kind === 'message' || task.kind === 'human') && <>
-          {task.kind === 'human' && <h4>Files to review</h4>}
+        {(portField || task.kind === 'message') && <>
+          {portField && <h4>{task.kind === 'ai' ? 'Files for agent' : 'Files to review'}</h4>}
           {ports.map((port, index) => <div key={index} className="fluxor-outcome">
             <label>Attachment source<select aria-label={`Attachment source ${index + 1}`} value={port.step || ''} onChange={e => editPort(index, {step: e.target.value})}>
-              <option value="">Run inputs</option>{(task.kind === 'human' ? preceding : steps).map(id => <option key={id} value={id}>{id}</option>)}
+              <option value="">Run inputs</option>{(portField ? preceding : steps).map(id => <option key={id} value={id}>{id}</option>)}
             </select></label>
             <label>Attachment port<input value={port.port || ''} onChange={e => editPort(index, {port: e.target.value})}/></label>
             {!readOnly && <button type="button" onClick={() => updatePorts(ports.filter((_, i) => i !== index))}>Remove attachment port</button>}

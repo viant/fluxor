@@ -56,7 +56,7 @@ func (h host) Admit(ctx context.Context, p workflow.Principal, r workflow.StartR
 	return &workflow.Revision{Executors: pins, URI: uri, Provider: "fixture", Revision: h.revision, Fingerprint: sha256.Sum256(h.document), Document: h.document, SnapshotRef: uri + "/versions/" + h.revision, PolicyRef: "review-team"}, nil
 }
 func (host) AdmitAttachment(_ context.Context, p workflow.Principal, _ *workflow.Revision, in workflow.AttachmentInput) (*workflow.AdmittedAttachment, error) {
-	if (p.Scope.Account != "account-files" && p.Scope.Account != "account-decisions") || p.Subject != "reviewer" {
+	if (p.Scope.Account != "account-files" && p.Scope.Account != "account-decisions" && p.Scope.Account != "account-b") || p.Subject != "reviewer" {
 		return nil, errors.New("file unavailable")
 	}
 	switch in.Target {
@@ -71,7 +71,8 @@ func (host) AdmitAttachment(_ context.Context, p workflow.Principal, _ *workflow
 	return &workflow.AdmittedAttachment{Target: in.Target, Revision: "1", Owner: p.Subject, PolicyRef: "review-team", Fingerprint: sha256.Sum256([]byte(strings.TrimPrefix(in.Target, "file://fixture/")))}, nil
 }
 func (h host) AuthorizeRead(ctx context.Context, p workflow.Principal, id, policy string) (workflow.RunAccess, error) {
-	if (p.Subject != "reviewer" && p.Subject != "observer") || policy != "review-team" {
+	agentReader := p.Subject == "agent://fixture/reviewer" && p.Scope.Account == "account-b"
+	if (p.Subject != "reviewer" && p.Subject != "observer" && !agentReader) || policy != "review-team" {
 		return workflow.RunAccess{}, workflow.ErrRunDenied
 	}
 	members, err := h.AssignmentMemberships(ctx, p)

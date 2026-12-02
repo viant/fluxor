@@ -12,7 +12,7 @@ import (
 	"github.com/viant/fluxor/internal/workflow/review"
 )
 
-type reviewedFile struct {
+type pinnedFile struct {
 	MessageFileID
 	Identity string `json:"identity"`
 }
@@ -23,8 +23,8 @@ func fileIdentity(kind, target, revision, fingerprint string) string {
 }
 
 // Pin both the ordered port slots and the external identity each slot selected.
-func (d *Database) pinReview(ctx context.Context, l *DispatchLease, ports []OutputPort) ([]byte, error) {
-	var files []reviewedFile
+func (d *Database) pinFiles(ctx context.Context, l *DispatchLease, ports []OutputPort) ([]pinnedFile, error) {
+	var files []pinnedFile
 	for _, port := range ports {
 		rows, err := d.filesAtPort(ctx, l, port)
 		if err != nil {
@@ -32,15 +32,15 @@ func (d *Database) pinReview(ctx context.Context, l *DispatchLease, ports []Outp
 		}
 		for _, row := range rows {
 			if row.TargetRef == nil || (row.ValueKind != "attachment" && row.ValueKind != "document" && row.ValueKind != "link") {
-				return nil, fmt.Errorf("%w: invalid reference on review port %s", ErrAttachment, port.Port)
+				return nil, fmt.Errorf("%w: invalid reference on attachment port %s", ErrAttachment, port.Port)
 			}
-			files = append(files, reviewedFile{
+			files = append(files, pinnedFile{
 				MessageFileID: MessageFileID{BindingID: string(row.BindingId), ValueID: string(row.ValueId)},
 				Identity:      fileIdentity(row.ValueKind, *row.TargetRef, string(row.TargetRevision), hex.EncodeToString(row.TargetHash)),
 			})
 		}
 	}
-	return json.Marshal(files)
+	return files, nil
 }
 
 func reviewFingerprint(definition, checkpoint []byte, run, visit string, stepVersion int, material []byte) [sha256.Size]byte {
@@ -57,19 +57,23 @@ func (s *Service) reviewMaterial(ctx context.Context, p Principal, scope []byte,
 	if !bytes.Equal(expected[:], row.ReviewHash) {
 		return nil, false, ErrDecisionConflict
 	}
-	var files []reviewedFile
+	var files []pinnedFile
 	if err := json.Unmarshal(row.ReviewBytes, &files); err != nil || len(files) == 0 {
 		return nil, false, ErrDecisionConflict
 	}
+	return s.visiblePinnedFiles(ctx, p, scope, row.RunId, row.RunPolicy, files)
+}
+
+func (s *Service) visiblePinnedFiles(ctx context.Context, p Principal, scope, run []byte, policy string, files []pinnedFile) ([]BoundReference, bool, error) {
 	selected := make(map[MessageFileID]bool, len(files))
 	for _, file := range files {
 		selected[file.MessageFileID] = true
 	}
-	access, err := s.host.AuthorizeRead(ctx, p, string(row.RunId), row.RunPolicy)
+	access, err := s.host.AuthorizeRead(ctx, p, string(run), policy)
 	if err != nil {
 		return nil, false, err
 	}
-	visible, err := s.references(ctx, p, scope, row.RunId, "", access, selected)
+	visible, err := s.references(ctx, p, scope, run, "", access, selected)
 	if err != nil {
 		return nil, false, err
 	}

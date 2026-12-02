@@ -1,5 +1,5 @@
 import React, {useState} from 'react';
-import WorkflowReview from './WorkflowReview.jsx';
+import WorkflowReview, {WorkflowReferences} from './WorkflowReview.jsx';
 import {referenceTypes} from './AgentPorts.jsx';
 
 export default function WorkflowTestResult({result, onChoose, onAgentResult, disabled = false}) {
@@ -15,6 +15,7 @@ export default function WorkflowTestResult({result, onChoose, onAgentResult, dis
       {path.map((visit, index) => <li key={index}>
         <strong>{visit.step}</strong>
         <span>{visit.kind}{visit.outcome && ` · ${visit.outcome}`}</span>
+        <WorkflowReferences references={visit.agentAttachments} label="Files sent to agent"/>
         {visit.agentSample && <details><summary>Sample agent result</summary><pre>{JSON.stringify(visit.agentSample.errorCode || visit.agentSample.files?.length ? visit.agentSample : visit.agentSample.outputs || {}, null, 2)}</pre></details>}
         {visit.message && <div><strong>Preview message to {visit.message.recipient}</strong><p>{visit.message.body}</p></div>}
       </li>)}

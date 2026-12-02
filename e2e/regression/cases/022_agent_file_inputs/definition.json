@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "start": "prepare",
+  "tasks": {
+    "prepare": {"kind": "ai", "outcomes": ["ready"]},
+    "finish": {"kind": "terminal"}
+  },
+  "steps": {
+    "prepare": {
+      "task": "prepare",
+      "performer": {"kind": "agent", "ref": "agent://fixture/reviewer", "playbook": "playbook://fixture/review"},
+      "inputAttachments": [{"port": "source"}, {"port": "evidence"}],
+      "transitions": {"ready": {"to": "done", "businessState": "reviewed"}}
+    },
+    "done": {"task": "finish"}
+  }
+}

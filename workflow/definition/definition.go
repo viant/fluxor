@@ -33,6 +33,7 @@ type Task struct {
 }
 
 type Step struct {
+	InputAttachments  []OutputPort          `json:"inputAttachments,omitempty"`
 	FailureOutcome    string                `json:"failureOutcome,omitempty"`
 	ReviewAttachments []OutputPort          `json:"reviewAttachments,omitempty"`
 	Task              string                `json:"task"`
@@ -141,6 +142,14 @@ func (d *Definition) Validate() error {
 		}
 		if len(step.InputsFromSteps) > 0 && task.Kind != "ai" {
 			return fmt.Errorf("step %q binds an agent input without an AI task", id)
+		}
+		if len(step.InputAttachments) > 0 {
+			if task.Kind != "ai" {
+				return fmt.Errorf("step %q declares agent attachments without an AI task", id)
+			}
+			if err := d.validateAttachmentPorts(id, step.InputAttachments, true); err != nil {
+				return err
+			}
 		}
 		if len(step.ReviewAttachments) > 0 {
 			if task.Kind != "human" {

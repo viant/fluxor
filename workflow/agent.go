@@ -26,6 +26,7 @@ type AgentRequest struct {
 	Outputs  map[string]string          `json:"outputs,omitempty"`
 }
 type AgentExecution struct {
+	Attachments                                       []BoundReference
 	Principal                                         Principal
 	RunID, VisitID, DispatchID, RunPolicy, StepPolicy string
 	AgentRequest
