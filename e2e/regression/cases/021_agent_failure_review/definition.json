@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1, "start": "classify",
+  "tasks": {
+    "classify": {"kind": "ai", "outcomes": ["ready", "needsReview"], "outputs": {"summary":"string"}},
+    "review": {"kind": "human", "outcomes": ["approve"]},
+    "finish": {"kind": "terminal"}
+  },
+  "steps": {
+    "classify": {"task": "classify", "performer": {"kind":"agent", "ref":"agent://fixture/reviewer"},
+      "failureOutcome": "needsReview",
+      "transitions": {"ready":{"to":"done"}, "needsReview":{"to":"review","businessState":"needs_review"}}},
+    "review": {"task":"review", "performer":{"kind":"role","ref":"reviewers"},
+      "transitions":{"approve":{"to":"done","businessState":"accepted"}}},
+    "done": {"task":"finish"}
+  }
+}

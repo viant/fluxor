@@ -24,10 +24,11 @@ type Choice struct {
 	Outcome string `json:"outcome"`
 }
 type AgentSample struct {
-	Files   []SampleFile               `json:"files,omitempty"`
-	Step    string                     `json:"step"`
-	Outcome string                     `json:"outcome"`
-	Outputs map[string]json.RawMessage `json:"outputs,omitempty"`
+	ErrorCode string                     `json:"errorCode,omitempty"`
+	Files     []SampleFile               `json:"files,omitempty"`
+	Step      string                     `json:"step"`
+	Outcome   string                     `json:"outcome"`
+	Outputs   map[string]json.RawMessage `json:"outputs,omitempty"`
 }
 type AgentWait struct {
 	Step      string             `json:"step"`
@@ -188,6 +189,9 @@ func Run(ctx context.Context, uri, revision string, document []byte, scenario Sc
 				return result, nil
 			}
 			visit.Outcome = sample.Outcome
+			if sample.ErrorCode != "" {
+				visit.Outcome = step.FailureOutcome
+			}
 			result.Path = append(result.Path, visit)
 			node = step.Transitions[visit.Outcome].To
 			agents++
@@ -360,6 +364,13 @@ func (h *previewHost) EnsureAgent(_ context.Context, req workflow.AgentExecution
 	if h.sample == nil {
 		return nil, errors.New("agent preview requires a sample result")
 	}
+	result := &workflow.AgentResult{RunID: "preview-run-" + req.DispatchID, TurnID: "preview-turn-" + req.DispatchID, Status: "completed", Outcome: h.sample.Outcome}
+	if h.sample.ErrorCode != "" {
+		if h.sample.Outcome != "" || len(h.sample.Outputs) != 0 || len(h.sample.Files) != 0 {
+			return nil, errors.New("failed agent sample cannot supply an outcome or outputs")
+		}
+		result.Status, result.ErrorCode = "failed", h.sample.ErrorCode
+	}
 	outputs := make(map[string]json.RawMessage, len(h.sample.Outputs)+len(h.sample.Files))
 	for port, value := range h.sample.Outputs {
 		outputs[port] = value
@@ -379,7 +390,8 @@ func (h *previewHost) EnsureAgent(_ context.Context, req workflow.AgentExecution
 		outputs[file.Port] = raw
 	}
 	h.agentDispatch = req.DispatchID
-	h.agentResult = &workflow.AgentResult{RunID: "preview-run-" + req.DispatchID, TurnID: "preview-turn-" + req.DispatchID, Status: "completed", Outcome: h.sample.Outcome, Outputs: outputs}
+	result.Outputs = outputs
+	h.agentResult = result
 	return h.agentResult, nil
 }
 

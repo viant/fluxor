@@ -15,7 +15,7 @@ export default function WorkflowTestResult({result, onChoose, onAgentResult, dis
       {path.map((visit, index) => <li key={index}>
         <strong>{visit.step}</strong>
         <span>{visit.kind}{visit.outcome && ` · ${visit.outcome}`}</span>
-        {visit.agentSample && <details><summary>Sample agent result</summary><pre>{JSON.stringify(visit.agentSample.files?.length ? visit.agentSample : visit.agentSample.outputs || {}, null, 2)}</pre></details>}
+        {visit.agentSample && <details><summary>Sample agent result</summary><pre>{JSON.stringify(visit.agentSample.errorCode || visit.agentSample.files?.length ? visit.agentSample : visit.agentSample.outputs || {}, null, 2)}</pre></details>}
         {visit.message && <div><strong>Preview message to {visit.message.recipient}</strong><p>{visit.message.body}</p></div>}
       </li>)}
     </ol>
@@ -63,5 +63,6 @@ function AgentSampleForm({agent, disabled, onSubmit}) {
     {ports.some(([, kind]) => !referenceTypes.includes(kind)) && <label>Sample outputs (JSON)<textarea aria-label="Sample outputs (JSON)" value={text} onChange={e => setText(e.target.value)}/></label>}
     {error && <p role="alert">{error}</p>}
     <button type="button" onClick={submit}>Run with sample result</button>
+    <button type="button" onClick={() => onSubmit({step: agent.step, errorCode: 'executor_failed'})}>Simulate agent failure</button>
   </fieldset>;
 }

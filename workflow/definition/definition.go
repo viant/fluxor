@@ -33,6 +33,7 @@ type Task struct {
 }
 
 type Step struct {
+	FailureOutcome    string                `json:"failureOutcome,omitempty"`
 	ReviewAttachments []OutputPort          `json:"reviewAttachments,omitempty"`
 	Task              string                `json:"task"`
 	Message           *Message              `json:"message,omitempty"`
@@ -127,6 +128,11 @@ func (d *Definition) Validate() error {
 		if !identifier(id, 255) || !ok {
 			return fmt.Errorf("invalid step %q or unknown task %q", id, step.Task)
 		}
+		if step.FailureOutcome != "" {
+			if _, exists := step.Transitions[step.FailureOutcome]; task.Kind != "ai" || !exists {
+				return fmt.Errorf("step %q needs a declared AI outcome for agent failure", id)
+			}
+		}
 		if step.TimeoutSeconds > 0 && task.Kind != "human" {
 			return fmt.Errorf("step %q declares a review timeout without a human reviewer", id)
 		}
@@ -173,7 +179,7 @@ func (d *Definition) Validate() error {
 				if !identifier(port, 255) || !exists || !declared || IsReferenceKind(kind) || duplicate {
 					return fmt.Errorf("step %q has invalid output source for input %q", id, port)
 				}
-				if source.Step == id || d.reachableWithout(id, source.Step) {
+				if source.Step == id || d.reachableWithoutOutput(id, source.Step) {
 					return fmt.Errorf("step %q can run before source %q produces input %q", id, source.Step, port)
 				}
 			}
@@ -271,8 +277,13 @@ func (d *Definition) Validate() error {
 func identifier(s string, max int) bool { return len(s) <= max && strings.TrimSpace(s) != "" }
 
 // A required step output must exist on every route into the consuming step.
-func (d *Definition) reachableWithout(target, excluded string) bool {
+func (d *Definition) reachableWithoutOutput(target, excluded string) bool {
 	pending := []string{d.Start}
+	// A failed visit produces no outputs. Follow its recovery edge until a new successful visit is required.
+	source := d.Steps[excluded]
+	if source.FailureOutcome != "" {
+		pending = append(pending, source.Transitions[source.FailureOutcome].To)
+	}
 	seen := map[string]bool{excluded: true}
 	for len(pending) > 0 {
 		id := pending[len(pending)-1]
@@ -301,7 +312,7 @@ func (d *Definition) validateAttachmentPorts(id string, ports []OutputPort, requ
 		if port.Step != "" && d.Tasks[source.Task].Kind == "ai" && !IsReferenceKind(d.Tasks[source.Task].Outputs[port.Port]) {
 			return fmt.Errorf("step %q selects an undeclared agent reference port %q", id, port.Port)
 		}
-		if requiredBefore && port.Step != "" && (port.Step == id || d.reachableWithout(id, port.Step)) {
+		if (requiredBefore || source.FailureOutcome != "") && port.Step != "" && (port.Step == id || d.reachableWithoutOutput(id, port.Step)) {
 			return fmt.Errorf("step %q can run before attachment source %q", id, port.Step)
 		}
 		seen[port] = true

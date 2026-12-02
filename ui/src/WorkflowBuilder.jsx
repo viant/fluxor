@@ -49,10 +49,11 @@ export default function WorkflowBuilder({definition: doc, onChange, readOnly = f
   function removeOutcome(label) {
     const nextSteps = {...doc.steps};
     for (const [id, placement] of Object.entries(doc.steps)) {
-      if (placement.task !== step.task || !Object.hasOwn(placement.transitions || {}, label)) continue;
+      if (placement.task !== step.task || (!Object.hasOwn(placement.transitions || {}, label) && placement.failureOutcome !== label)) continue;
       const edges = {...placement.transitions};
       delete edges[label];
       nextSteps[id] = {...placement, transitions: edges};
+      if (placement.failureOutcome === label) delete nextSteps[id].failureOutcome;
     }
     change({...doc, steps: nextSteps, tasks: {...doc.tasks, [step.task]: {...task, outcomes: task.outcomes.filter(o => o !== label)}}});
   }
@@ -133,6 +134,9 @@ export default function WorkflowBuilder({definition: doc, onChange, readOnly = f
         {task.kind === 'human' && <label>Review timeout (seconds) <input type="number" min="1" step="1" value={step.timeoutSeconds || ''}
           onChange={e => update({timeoutSeconds: e.target.value === '' ? undefined : Number(e.target.value)})}/></label>}
         {task.kind === 'ai' && <label>Playbook reference <input value={step.performer?.playbook || ''} onChange={e => update({performer: {...step.performer, playbook: e.target.value}})}/></label>}
+        {task.kind === 'ai' && <label>On agent failure<select aria-label="On agent failure" value={step.failureOutcome || ''} onChange={e => update({failureOutcome: e.target.value || undefined})}>
+          <option value="">Fail workflow</option>{(task.outcomes || []).map(value => <option key={value}>{value}</option>)}
+        </select></label>}
         {task.kind === 'ai' && <AgentPorts key={selected} readOnly={readOnly} inputs={step.inputs} outputs={task.outputs}
           inputsFromSteps={step.inputsFromSteps} producers={producers} setInputsFromSteps={inputsFromSteps => update({inputsFromSteps})}
           setInputs={inputs => update({inputs})}

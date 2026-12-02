@@ -6,6 +6,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -118,4 +119,26 @@ func TestMessagePreviewAtVisitLimit(t *testing.T) {
 	require.Len(t, result.Path, 2)
 	require.NotNil(t, result.Path[0].Message)
 	require.EqualValues(t, []any{"failed", "repeat", "Review reminder", "notify", "", true}, []any{result.Run.Status, result.Path[0].Outcome, result.Path[0].Message.Body, result.Path[1].Step, result.Path[1].Outcome, result.Path[1].Message == nil})
+}
+
+func TestAgentFailureReview(t *testing.T) {
+	document, err := os.ReadFile("../../e2e/regression/cases/021_agent_failure_review/definition.json")
+	require.NoError(t, err)
+	for _, tc := range []struct {
+		name          string
+		sample        AgentSample
+		decisions     []Choice
+		status, state string
+	}{
+		{"executor failure opens review", AgentSample{Step: "classify", ErrorCode: "executor_failed"}, nil, "waiting", "needs_review"},
+		{"human completes recovery", AgentSample{Step: "classify", ErrorCode: "executor_failed"}, []Choice{{"review", "approve"}}, "completed", "accepted"},
+		{"success bypasses review", AgentSample{Step: "classify", Outcome: "ready", Outputs: map[string]json.RawMessage{"summary": json.RawMessage(`"classified"`)}}, nil, "completed", ""},
+		{"missing required result", AgentSample{Step: "classify", Outcome: "ready"}, nil, "failed", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			result, err := Run(t.Context(), "workflow://test/review", "working", document, Scenario{AgentResults: []AgentSample{tc.sample}, Decisions: tc.decisions})
+			require.NoError(t, err)
+			assert.EqualValues(t, []string{tc.status, tc.state}, []string{result.Run.Status, result.Run.BusinessState})
+		})
+	}
 }

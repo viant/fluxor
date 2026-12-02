@@ -91,6 +91,9 @@ func (s *Service) finishEffect(ctx context.Context, v *effectVisit, receipt stri
 			runStatus, stepStatus = "failed", "failed"
 		} else {
 			business = transition.edge.BusinessState
+			if agent != nil && agent.Status == "failed" {
+				stepStatus = "failed"
+			}
 		}
 		closeVisit := &closestep.ClosestepInput{NewStatus: stepStatus, ScopeHex: scope, RunHex: run, VisitHex: visit, StepVersion: r.StepVersion}
 		if err := closestep.NewClosestepHandlerQueueStatement(data, closeVisit, &closestep.ClosestepOutput{}); err != nil {

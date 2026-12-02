@@ -54,6 +54,8 @@ export function placeTask(doc, taskID) {
 export function precedingSteps(doc, consumer) {
   function bypasses(producer) {
     const pending = [doc.start];
+    const source = doc.steps[producer];
+    if (source.failureOutcome) pending.push(source.transitions?.[source.failureOutcome]?.to);
     const seen = new Set([producer]);
     while (pending.length) {
       const id = pending.pop();

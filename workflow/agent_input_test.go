@@ -124,6 +124,16 @@ func TestValidateAgentInputSources(t *testing.T) {
 			d.Tasks["branch"] = Task{Kind: "human", Outcomes: []string{"prepare", "skip"}}
 			d.Steps["branch"] = Step{Task: "branch", Performer: &Performer{Kind: "user", Ref: "author"}, Transitions: map[string]Transition{"prepare": {To: "draft"}, "skip": {To: "review"}}}
 		}, "can run before source"},
+		{"failure bypasses output", func(d *Definition) {
+			step := d.Steps["draft"]
+			step.FailureOutcome = "ready"
+			d.Steps["draft"] = step
+		}, "can run before source"},
+		{"unknown failure outcome", func(d *Definition) {
+			step := d.Steps["draft"]
+			step.FailureOutcome = "unknown"
+			d.Steps["draft"] = step
+		}, "declared AI outcome"},
 		{"missing output", func(d *Definition) { delete(d.Tasks["prepare"].Outputs, "summary") }, "invalid output source"},
 		{"same input twice", func(d *Definition) {
 			step := d.Steps["review"]

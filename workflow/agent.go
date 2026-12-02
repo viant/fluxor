@@ -124,7 +124,7 @@ func (s *Service) runAgent(ctx context.Context, l *DispatchLease) error {
 	if result.Status == "running" {
 		return s.pollAgent(ctx, v, result)
 	}
-	var transition *effectTransition
+	var outcome string
 	confirmed := agentCompletion{AgentResult: *result}
 	switch result.Status {
 	case "completed":
@@ -138,21 +138,29 @@ func (s *Service) runAgent(ctx context.Context, l *DispatchLease) error {
 		if !ok || err != nil || result.ErrorCode != "" {
 			confirmed.Status, confirmed.ErrorCode, confirmed.Outputs = "failed", "invalid_agent_result", nil
 		} else {
-			transition, err = s.effectTransition(ctx, v, result.Outcome)
-			if err != nil {
-				if !errors.Is(err, ErrDecisionInput) {
-					return err
-				}
-				confirmed.Status, confirmed.ErrorCode, confirmed.Outputs, confirmed.files = "failed", "visit_limit", nil, nil
-			}
+			outcome = result.Outcome
 		}
 	case "failed":
 		if !identifier(result.ErrorCode, 128) {
 			return errors.New("missing agent failure code")
 		}
 		confirmed.Outputs = nil
+		outcome = v.step.FailureOutcome
 	default:
 		return errors.New("unknown workflow agent status")
+	}
+	var transition *effectTransition
+	if outcome != "" {
+		transition, err = s.effectTransition(ctx, v, outcome)
+		if err != nil {
+			if !errors.Is(err, ErrDecisionInput) {
+				return err
+			}
+			// A bounded edge cannot open its next visit. Preserve any prior agent failure.
+			if confirmed.Status != "failed" {
+				confirmed.Status, confirmed.ErrorCode, confirmed.Outputs, confirmed.files = "failed", "visit_limit", nil, nil
+			}
+		}
 	}
 	return s.finishEffect(ctx, v, result.RunID, transition, &confirmed)
 }

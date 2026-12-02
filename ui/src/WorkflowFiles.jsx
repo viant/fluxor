@@ -29,7 +29,7 @@ function readWorkflow(text) {
     const actor = step.performer ?? {};
     const message = step.message ?? {};
     const files = message.attachments ?? [];
-    if (!record(edges) || !Object.values(edges).every(edge => record(edge) && optionalText(edge.to) && optionalText(edge.businessState)) ||
+    if (!optionalText(step.failureOutcome) || !record(edges) || !Object.values(edges).every(edge => record(edge) && optionalText(edge.to) && optionalText(edge.businessState)) ||
         !record(actor) || ![actor.kind, actor.ref, actor.playbook].every(optionalText) ||
         !record(message) || ![message.recipient, message.body, message.deliveredOutcome].every(optionalText) ||
         !portList(files) || !portList(step.reviewAttachments ?? []) ||

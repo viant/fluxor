@@ -294,6 +294,8 @@ func main() {
 			account = "account-tasks"
 		case "Bearer fixture-files":
 			account = "account-files"
+		case "Bearer fixture-account-b-human":
+			account, interactive = "account-b", true
 		case "Bearer fixture-account-b":
 			account = "account-b"
 		default:

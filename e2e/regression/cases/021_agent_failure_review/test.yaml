@@ -1,0 +1,111 @@
+init:
+  runDir: $params.runDir
+  project: $params.project
+pipeline:
+  host:
+    action: run
+    request: '@../../common/serve'
+    sharedState: true
+    params:
+      runDir: $runDir
+      definition: ${project}/e2e/regression/cases/021_agent_failure_review/definition.json
+      revision: failure-review
+  start:
+    action: run
+    request: '@../../common/call_tool'
+    sharedState: true
+    failOnAssertion: true
+    params:
+      url: $workflowURL
+      token: fixture-account-b
+      method: workflow_start
+      args: {uri: 'workflow://example/document-review', key: handle-agent-failure}
+      expected: {result: {structuredContent: {status: running}}}
+  admitted:
+    action: nop
+    init:
+      runID: $toolReply.result.structuredContent.id
+  queue:
+    action: run
+    request: '@../../common/enter_visit'
+    failOnAssertion: true
+    params: {directory: '$runDir', runID: '$runID', expectedStep: classify, expectedVisit: 1}
+  submit:
+    action: run
+    request: '@../../common/enter_visit'
+    failOnAssertion: true
+    params: {directory: '$runDir', runID: '$runID', expectedStep: classify, expectedVisit: 1}
+  running:
+    action: dsunit:query
+    datastore: fluxor
+    SQL: SELECT HEX(dispatch_id) AS id,status FROM workflow_dispatch WHERE HEX(run_id)=HEX('${runID}') AND dispatch_kind='agent' AND status='ready'
+    expect: [{status: ready}]
+    post:
+      effectHex: ${Records[0].id}
+  failTurn:
+    action: exec:run
+    strictCompletion: true
+    checkError: true
+    commands:
+      - >-
+        test "$(sqlite3 "${runDir}/agent.db" "UPDATE execution SET finished=-1 WHERE HEX(dispatch)='${effectHex}' AND sends=1; SELECT changes();")" = 1
+  due:
+    action: dsunit:sql
+    datastore: fluxor
+    SQL:
+      - UPDATE workflow_dispatch SET available_at=CURRENT_TIMESTAMP WHERE dispatch_id=X'${effectHex}' AND status='ready'
+  recover:
+    action: run
+    request: '@../../common/enter_visit'
+    failOnAssertion: true
+    params: {directory: '$runDir', runID: '$runID', expectedStep: classify, expectedVisit: 1}
+  enterReview:
+    action: run
+    request: '@../../common/enter_visit'
+    failOnAssertion: true
+    params: {directory: '$runDir', runID: '$runID', expectedStep: review, expectedVisit: 1}
+  assignment:
+    action: dsunit:query
+    datastore: fluxor
+    SQL: SELECT CAST(task_id AS CHAR) AS id,status FROM workflow_task WHERE HEX(run_id)=HEX('${runID}') AND status='pending'
+    expect: [{status: pending}]
+    post:
+      taskID: ${Records[0].id}
+  details:
+    action: run
+    request: '@../../common/call_tool'
+    sharedState: true
+    failOnAssertion: true
+    params:
+      url: $workflowURL
+      token: fixture-account-b-human
+      method: workflow_get_assignment
+      args: {id: '$taskID'}
+      expected: {result: {structuredContent: {step: review, status: active, runId: '$runID'}}}
+  respond:
+    action: run
+    request: '@../../common/call_tool'
+    failOnAssertion: true
+    params:
+      url: $workflowURL
+      token: fixture-account-b-human
+      method: workflow_respond
+      args: {taskId: '$taskID', key: manual-review, expectedStepVersion: '$toolReply.result.structuredContent.stepVersion', reviewHash: '$toolReply.result.structuredContent.reviewHash', outcome: approve}
+      expected: {result: {structuredContent: {outcome: approve}}}
+  finish:
+    action: run
+    request: '@../../common/enter_visit'
+    failOnAssertion: true
+    params: {directory: '$runDir', runID: '$runID', expectedStep: done, expectedVisit: 1}
+  persisted:
+    action: dsunit:query
+    datastore: fluxor
+    SQL: |
+      SELECT r.status AS runStatus,CAST(r.business_state AS CHAR) AS business,s.status AS visit,a.status AS attempt,
+             CAST(a.error_code AS CHAR) AS failure,d.status AS dispatch,
+             (SELECT COUNT(*) FROM workflow_value_binding b WHERE b.scope_id=s.scope_id AND b.visit_id=s.visit_id) AS outputs
+      FROM workflow_run r JOIN workflow_step_run s ON s.scope_id=r.scope_id AND s.run_id=r.run_id
+      JOIN workflow_attempt a ON a.scope_id=s.scope_id AND a.visit_id=s.visit_id
+      JOIN workflow_dispatch d ON d.scope_id=s.scope_id AND d.visit_id=s.visit_id AND d.dispatch_kind='agent'
+      WHERE HEX(r.run_id)=HEX('${runID}')
+    expect: [{runStatus: completed, business: accepted, visit: failed, attempt: failed, failure: executor_failed, dispatch: delivered, outputs: 0}]

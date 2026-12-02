@@ -76,7 +76,11 @@ func (h workerHost) LookupAgent(ctx context.Context, req workflow.AgentExecution
 		return nil, errors.New("agent request conflict")
 	}
 	result := &workflow.AgentResult{Status: "running", RunID: "run-" + req.DispatchID, TurnID: "turn-" + req.DispatchID}
-	if finished != 0 {
+	if finished < 0 {
+		result.Status, result.ErrorCode = "failed", "executor_failed"
+		return result, nil
+	}
+	if finished > 0 {
 		result.Status, result.Outcome = "completed", "ready"
 		if req.Outputs["draftDoc"] == "document" {
 			raw, err := json.Marshal(map[string]string{"target": "doc://fixture/" + req.DispatchID, "revision": "3"})
