@@ -6,3 +6,4 @@ dist/
 tmp/
 AGENTS.md
 span.txt
+node_modules/

@@ -18,6 +18,14 @@ A client can list its assignments with `workflow_list_assignments` and inspect t
 
 AI Studio’s **Test locally** tab runs a selected saved workflow in a disposable SQLite database. It displays the visited steps and lets the author try each available human outcome. The Studio test method also accepts a scenario such as `{"decisions":[{"step":"review","outcome":"approve"}]}`. Omitting decisions stops the preview at the first human wait.
 
+## Workflow builder
+
+AI Studio embeds `WorkflowBuilder` from `fluxor-ui`. The standalone editor uses the same component. Forge renders the task actions and split-pane layout from the [builder window definition](ui/src/workflow-window.json). Fluxor supplies the graph canvas and step editing controls.
+
+From `ui`, run `npm ci` and `npm run dev` to open the editor. **Load YAML** opens a version 1 workflow from a local `.yaml` or `.yml` file. **Export YAML** downloads the current graph, including its task bindings, transitions and layout. A file import edits the current draft. AI Studio saves the draft through its existing management action.
+
+Run `endly -r=ui` from `e2e` to build the editor and run its Chromium tests. The suite needs Node.js 22, npm, Python 3 and Chrome or Chromium. Set `CHROME_BIN` to select a browser executable. The suite starts Chromium with a temporary browser profile. The YAML case compares the downloaded file with the expected workflow and reopens it in the editor.
+
 ## Durable workflow end-to-end tests
 
 Run the Platform v1 Endly runner from the `e2e` directory. The default suite provisions a disposable Docker MySQL 8 instance on a loopback port. Both database targets apply `schema/workflow.sql`, verify its table inventory and hydrate the numbered cases with DSUnit.

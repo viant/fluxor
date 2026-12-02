@@ -1,0 +1,15 @@
+schemaVersion: 1
+start: approve
+tasks:
+  review: {kind: human, outcomes: [approved]}
+  done: {kind: terminal}
+steps:
+  approve:
+    task: review
+    performer: {kind: role, ref: qa}
+    transitions:
+      approved: {to: finish, businessState: reviewed}
+  finish: {task: done}
+layout:
+  steps:
+    approve: {x: 32, y: 48}

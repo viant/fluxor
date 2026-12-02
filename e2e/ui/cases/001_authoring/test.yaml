@@ -1,0 +1,29 @@
+pipeline:
+  edit:
+    action: webdriver:run
+    sessionID: localhost:${params.port}
+    autoStart: false
+    browser: chrome
+    failureArtifacts:
+      directory: ${params.runDir}/artifacts/authoring
+    commands:
+      - page.goto("$params.baseURL")
+      - expect(page.getByRole("button","Select step finish")).toBeVisible(30000)
+      - expect(page.locator(".fluxor-builder .splitter-container")).toHaveCount(1)
+      - page.getByRole("button","Add task and step").click()
+      - page.getByLabel("Task ID").fill("review")
+      - page.getByRole("button","Place step").click()
+      - expect(page.getByRole("button","Select step review")).toBeVisible()
+      - page.getByLabel("Assignee reference").fill("reviewers")
+      - page.getByLabel("Next step for done").selectOption("finish")
+      - page.getByLabel("Starting step").selectOption("review")
+      - page.getByRole("button","Reuse task").click()
+      - page.getByLabel("Reusable task").selectOption("review")
+      - page.getByRole("button","Place step").click()
+      - expect(page.getByRole("button","Select step review-2")).toBeVisible()
+      - page.getByRole("button","Select step review").click()
+      - expect(page.getByLabel("Assignee reference")).toHaveValue("reviewers")
+      - page.setViewportSize(375,900)
+      - page.getByRole("button","Select step finish").click()
+      - expect(page.getByRole("button","Select step finish")).toHaveAttribute("aria-pressed","true")
+      - page.setViewportSize(1400,1000)

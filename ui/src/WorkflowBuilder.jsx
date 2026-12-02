@@ -1,5 +1,7 @@
 import React, {useMemo, useState} from 'react';
 import AgentPorts from './AgentPorts.jsx';
+import WorkflowWindow from './WorkflowWindow.jsx';
+import WorkflowFiles from './WorkflowFiles.jsx';
 import WorkflowCanvas from './WorkflowCanvas.jsx';
 import {positions, placeTask} from './graph.js';
 
@@ -73,13 +75,13 @@ export default function WorkflowBuilder({definition: doc, onChange, readOnly = f
     change(next); choose(doc.start);
   }
 
-  return <section className="fluxor-builder" aria-label="Workflow builder">
+  const toolbar = <>
     <div className="fluxor-toolbar">
+      <WorkflowFiles definition={doc} readOnly={readOnly} onLoad={next => { change(next); choose(next.start); close(); }}/>
       <label>Starting step <select aria-label="Starting step" value={doc.start || ''} disabled={readOnly} onChange={e => change({...doc, start: e.target.value})}>
         {steps.map(id => <option key={id}>{id}</option>)}
       </select></label>
-      {!readOnly && <><button type="button" onClick={() => {close(); setMode('new');}}>Add task and step</button>
-        <button type="button" onClick={() => {close(); setLibraryTask(Object.keys(doc.tasks)[0] || ''); setMode('reuse');}}>Reuse task</button></>}
+
     </div>
     {mode && !readOnly && <div className="fluxor-add" role="group" aria-label="New step">
       {mode === 'new' ? <><label>Task ID <input value={name} onChange={e => setName(e.target.value)}/></label>
@@ -91,9 +93,9 @@ export default function WorkflowBuilder({definition: doc, onChange, readOnly = f
       <button type="button" onClick={add}>Place step</button><button type="button" onClick={close}>Cancel</button>
     </div>}
     {error && <p role="alert">{error}</p>}
-    <div className="fluxor-workbench">
-      <WorkflowCanvas doc={doc} points={points} selected={selected} onSelect={choose} onMove={move} readOnly={readOnly}/>
-      {step && task && <fieldset className="fluxor-inspector" disabled={readOnly}>
+  </>;
+  const canvas = <WorkflowCanvas doc={doc} points={points} selected={selected} onSelect={choose} onMove={move} readOnly={readOnly}/>;
+  const inspector = step && task && <fieldset className="fluxor-inspector" disabled={readOnly}>
         <legend>{selected}</legend>
         <p>Task <strong>{step.task}</strong></p>
         {task.kind === 'message' && <>
@@ -135,7 +137,9 @@ export default function WorkflowBuilder({definition: doc, onChange, readOnly = f
             <button type="button" onClick={addOutcome}>Add outcome</button></div>}</>}
         {!readOnly && <button type="button" disabled={selected === doc.start || incoming} onClick={removeStep}
           title={selected === doc.start || incoming ? 'Choose another starting step and redirect incoming transitions before removal.' : undefined}>Remove step</button>}
-      </fieldset>}
-    </div>
-  </section>;
+      </fieldset>;
+
+  return <WorkflowWindow toolbar={toolbar} canvas={canvas} inspector={inspector} readOnly={readOnly}
+    newTask={() => {close(); setMode('new');}}
+    reuseTask={() => {close(); setLibraryTask(Object.keys(doc.tasks)[0] || ''); setMode('reuse');}}/>;
 }

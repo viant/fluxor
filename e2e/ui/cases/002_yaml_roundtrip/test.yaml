@@ -1,0 +1,37 @@
+init:
+  fixture: ${params.project}/e2e/ui/cases/002_yaml_roundtrip
+pipeline:
+  edit:
+    action: webdriver:run
+    sessionID: localhost:${params.port}
+    autoStart: false
+    browser: chrome
+    failureArtifacts:
+      directory: ${params.runDir}/artifacts/yaml
+    commands:
+      - page.goto("$params.baseURL")
+      - expect(page.getByRole("button","Load YAML")).toBeVisible(30000)
+      - page.locator("input[type=file]").setInputFiles("${fixture}/review.yml")
+      - expect(page.getByRole("button","Select step approve")).toBeVisible()
+      - page.getByLabel("Assignee reference").fill("release-reviewers")
+      - page.locator("input[type=file]").setInputFiles("${fixture}/invalid.yaml")
+      - expect(page.getByRole("alert")).toBeVisible()
+      - expect(page.getByRole("button","Select step approve")).toBeVisible()
+      - page.getByRole("button","Export YAML").click()
+  verifyFile:
+    action: exec:run
+    directory: ${params.project}/ui
+    strictCompletion: true
+    checkError: true
+    commands:
+      - node "${fixture}/verify.mjs" "${fixture}/review.yml" "${params.runDir}/downloads/workflow.yaml"
+  reload:
+    action: webdriver:run
+    sessionID: localhost:${params.port}
+    autoStart: false
+    browser: chrome
+    commands:
+      - page.goto("$params.baseURL")
+      - expect(page.getByRole("button","Select step finish")).toBeVisible(30000)
+      - page.locator("input[type=file]").setInputFiles("${params.runDir}/downloads/workflow.yaml")
+      - expect(page.getByLabel("Assignee reference")).toHaveValue("release-reviewers")

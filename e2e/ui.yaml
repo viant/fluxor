@@ -1,0 +1,54 @@
+init:
+  project: $WorkingDirectory(..)
+pipeline:
+  build:
+    action: exec:run
+    directory: ${project}/ui
+    timeoutMs: 360000
+    strictCompletion: true
+    checkError: true
+    commands:
+      - npm ci --no-audit --no-fund
+      - npm run build
+  serve:
+    action: exec:run
+    directory: $project
+    timeoutMs: 60000
+    strictCompletion: true
+    checkError: true
+    commands:
+      - python3 e2e/ui/serve.py start
+    extract:
+      - {key: runDir, regExpr: 'runDir=(/[A-Za-z0-9_./ -]+/fluxor-ui-[a-z0-9_]+)', required: true}
+      - {key: baseURL, regExpr: 'baseURL=(http://127\.0\.0\.1:[0-9]+)', required: true}
+      - {key: port, regExpr: 'debugPort=([0-9]+)', required: true}
+    post:
+      runDir: $Data.runDir
+      baseURL: $Data.baseURL
+      port: $Data.port
+  browser:
+    action: webdriver:open
+    sessionID: localhost:${port}
+    browser: chrome
+    directCDP: true
+    debuggerAddress: 127.0.0.1:${port}
+    pageLoadStrategy: eager
+  test:
+    tag: $pathMatch
+    subPath: 'ui/cases/${index}_*'
+    template:
+      case:
+        action: run
+        request: '@test'
+        failOnAssertion: true
+        params:
+          project: $project
+          runDir: $runDir
+          baseURL: $baseURL
+          port: $port
+  defer:
+    stop:
+      when: $runDir
+      action: exec:run
+      commands:
+        - python3 "${project}/e2e/ui/serve.py" stop "${runDir}"

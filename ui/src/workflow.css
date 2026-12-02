@@ -4,7 +4,6 @@
 .fluxor-builder :is(input, select, button) { font: inherit; color: inherit; border: 1px solid color-mix(in srgb, currentColor 28%, transparent); border-radius: .3rem; background-color: var(--bp-ui-background, Canvas); padding: .35rem .5rem; }
 .fluxor-builder button:enabled, .fluxor-builder select:enabled { cursor: pointer; }
 .fluxor-builder button:disabled { opacity: .48; }
-.fluxor-workbench { display: grid; grid-template-columns: minmax(0, 1fr) minmax(190px, 15rem); border: 1px solid color-mix(in srgb, currentColor 22%, transparent); border-radius: .4rem; overflow: hidden; }
 .fluxor-scroll { overflow: auto; min-height: 23rem; max-height: 65vh; background-image: radial-gradient(color-mix(in srgb, currentColor 15%, transparent) 1px, transparent 1px); background-size: 16px 16px; }
 .fluxor-map { position: relative; }
 .fluxor-map canvas { position: absolute; inset: 0; pointer-events: none; opacity: .72; }
@@ -15,7 +14,6 @@
 .fluxor-inspector legend { float: left; width: 100%; font-weight: 650; overflow-wrap: anywhere; }
 .fluxor-inspector :is(p, h4) { margin: 0; } .fluxor-inspector input, .fluxor-inspector select { min-width: 0; width: 100%; box-sizing: border-box; }
 .fluxor-outcome { display: grid; gap: .4rem; border-top: 1px solid color-mix(in srgb, currentColor 20%, transparent); padding-top: .6rem; }
-@media (max-width: 640px) { .fluxor-workbench { grid-template-columns: 1fr; } .fluxor-scroll { min-height: 15rem; } .fluxor-inspector { border-inline-start: 0; border-top: 1px solid color-mix(in srgb, currentColor 18%, transparent); } }
 
 .fluxor-test-result {max-width: 48rem; padding: 1rem; color: inherit}
 .fluxor-test-result header {display: flex; align-items: baseline; gap: 1rem}
@@ -27,3 +25,13 @@
 .fluxor-test-result fieldset {border: 0; margin: 1rem 0 0; padding: 0}
 .fluxor-test-result legend {margin-bottom: .5rem; font-weight: 600}
 .fluxor-test-result button {margin-right: .5rem; cursor: pointer}
+
+/* Forge's split panes occupy the height allocated by their window container. */
+.fluxor-builder .fluxor-workbench { min-height: clamp(22rem, 58vh, 42rem) !important; }
+@media (max-width: 640px) {
+  .fluxor-builder .splitter-container { display: grid !important; grid-template-rows: minmax(15rem, 1fr) minmax(12rem, 1fr); }
+  .fluxor-builder .splitter-container > .splitter-panel { width: 100% !important; }
+  .fluxor-builder .splitter-resizer { display: none; }
+  .fluxor-scroll { min-height: 15rem; }
+  .fluxor-inspector { border-inline-start: 0; border-top: 1px solid color-mix(in srgb, currentColor 18%, transparent); }
+}

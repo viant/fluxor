@@ -1,0 +1,100 @@
+{
+  "schemaVersion": 2,
+  "format": "window.bundle",
+  "targets": [
+    {
+      "target": {},
+      "variant": "shared"
+    }
+  ],
+  "variants": {
+    "shared": {
+      "window": {
+        "windowKey": "workflow-builder",
+        "title": "Workflow builder",
+        "view": {
+          "content": {
+            "id": "workflow-builder",
+            "sizingMode": "content",
+            "fetchData": false,
+            "containers": [
+              {
+                "id": "task-actions",
+                "fetchData": false,
+                "toolbar": {
+                  "items": [
+                    {
+                      "id": "newTask",
+                      "label": "Add task and step",
+                      "hideLabel": false,
+                      "on": [
+                        {
+                          "event": "onClick",
+                          "handler": "workflow.newTask"
+                        }
+                      ]
+                    },
+                    {
+                      "id": "reuseTask",
+                      "label": "Reuse task",
+                      "hideLabel": false,
+                      "on": [
+                        {
+                          "event": "onClick",
+                          "handler": "workflow.reuseTask"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "toolbar",
+                "hostContent": {
+                  "slot": "toolbar"
+                },
+                "fetchData": false
+              },
+              {
+                "id": "workflow-workbench",
+                "fetchData": false,
+                "layout": {
+                  "kind": "split",
+                  "orientation": "horizontal",
+                  "divider": {
+                    "visible": true,
+                    "sizes": [
+                      65,
+                      35
+                    ]
+                  }
+                },
+                "containers": [
+                  {
+                    "id": "canvas",
+                    "hostContent": {
+                      "slot": "canvas"
+                    },
+                    "fetchData": false
+                  },
+                  {
+                    "id": "inspector",
+                    "hostContent": {
+                      "slot": "inspector"
+                    },
+                    "fetchData": false
+                  }
+                ],
+                "className": "fluxor-workbench"
+              }
+            ]
+          }
+        },
+        "namespace": "workflow",
+        "actions": {
+          "code": "({ newTask: () => context.services.workflowAuthoring.newTask(), reuseTask: () => context.services.workflowAuthoring.reuseTask() })"
+        }
+      }
+    }
+  }
+}
