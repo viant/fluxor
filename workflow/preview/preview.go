@@ -20,8 +20,9 @@ import (
 )
 
 type Choice struct {
-	Step    string `json:"step"`
-	Outcome string `json:"outcome"`
+	Step    string       `json:"step"`
+	Outcome string       `json:"outcome"`
+	Files   []SampleFile `json:"files,omitempty"`
 }
 type AgentSample struct {
 	ErrorCode string                     `json:"errorCode,omitempty"`
@@ -53,12 +54,14 @@ type Scenario struct {
 	Decisions    []Choice       `json:"decisions,omitempty"`
 }
 type Visit struct {
-	AgentAttachments []workflow.BoundReference `json:"agentAttachments,omitempty"`
-	AgentSample      *AgentSample              `json:"agentSample,omitempty"`
-	Message          *workflow.Message         `json:"message,omitempty"`
-	Step             string                    `json:"step"`
-	Kind             string                    `json:"kind"`
-	Outcome          string                    `json:"outcome,omitempty"`
+	ReviewedFiles      []workflow.BoundReference `json:"reviewedFiles,omitempty"`
+	MessageAttachments []workflow.BoundReference `json:"messageAttachments,omitempty"`
+	AgentAttachments   []workflow.BoundReference `json:"agentAttachments,omitempty"`
+	AgentSample        *AgentSample              `json:"agentSample,omitempty"`
+	Message            *workflow.Message         `json:"message,omitempty"`
+	Step               string                    `json:"step"`
+	Kind               string                    `json:"kind"`
+	Outcome            string                    `json:"outcome,omitempty"`
 }
 type Result struct {
 	PendingAgent *AgentWait                 `json:"pendingAgent,omitempty"`
@@ -118,14 +121,10 @@ func Run(ctx context.Context, uri, revision string, document []byte, scenario Sc
 		return nil, err
 	}
 	author := workflow.Principal{Subject: "author", Scope: workflow.Scope{Issuer: "preview", Tenant: "preview", Account: "preview", Workspace: "preview"}}
-	var attachments []workflow.AttachmentInput
 	host.files = make(map[sampleRevision]workflow.AdmittedAttachment)
-	for _, file := range scenario.Files {
-		ref, err := host.registerFile(author.Subject, file)
-		if err != nil {
-			return nil, err
-		}
-		attachments = append(attachments, ref)
+	attachments, err := host.registerFiles(author.Subject, scenario.Files)
+	if err != nil {
+		return nil, err
 	}
 	run, err := svc.Start(ctx, author, workflow.StartRequest{URI: uri, Key: "preview", Inputs: scenario.Inputs, Attachments: attachments})
 	if err != nil {
@@ -222,6 +221,7 @@ func Run(ctx context.Context, uri, revision string, document []byte, scenario Sc
 			m := host.lastMessage
 			visit.Outcome = m.Message.DeliveredOutcome
 			visit.Message = &m.Message
+			visit.MessageAttachments = m.Attachments
 			result.Path = append(result.Path, visit)
 			node = step.Transitions[visit.Outcome].To
 			continue
@@ -255,10 +255,15 @@ func Run(ctx context.Context, uri, revision string, document []byte, scenario Sc
 		if choice.Step != node {
 			return nil, fmt.Errorf("preview decision %d names %q, current step is %q", n+1, choice.Step, node)
 		}
-		_, err = svc.Respond(ctx, reviewer, workflow.DecisionRequest{TaskID: task.ID, ReviewHash: task.ReviewHash, ExpectedStepVersion: task.StepVersion, Key: fmt.Sprint(n + 1), Outcome: choice.Outcome})
+		files, err := host.registerFiles(reviewer.Subject, choice.Files)
+		if err != nil {
+			return nil, fmt.Errorf("preview decision %d at %s: %w", n+1, node, err)
+		}
+		_, err = svc.Respond(ctx, reviewer, workflow.DecisionRequest{Attachments: files, TaskID: task.ID, ReviewHash: task.ReviewHash, ExpectedStepVersion: task.StepVersion, Key: fmt.Sprint(n + 1), Outcome: choice.Outcome})
 		if err != nil {
 			return nil, err
 		}
+		visit.ReviewedFiles = task.References
 		visit.Outcome = choice.Outcome
 		result.Path = append(result.Path, visit)
 		node = step.Transitions[choice.Outcome].To
@@ -279,6 +284,18 @@ type previewHost struct {
 	revision         workflow.Revision
 	performer        workflow.Performer
 	lastMessage      *workflow.MessageDelivery
+}
+
+func (h *previewHost) registerFiles(owner string, files []SampleFile) ([]workflow.AttachmentInput, error) {
+	var refs []workflow.AttachmentInput
+	for _, file := range files {
+		ref, err := h.registerFile(owner, file)
+		if err != nil {
+			return nil, err
+		}
+		refs = append(refs, ref)
+	}
+	return refs, nil
 }
 
 func (h *previewHost) registerFile(owner string, file SampleFile) (workflow.AttachmentInput, error) {

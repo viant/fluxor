@@ -16,17 +16,17 @@ func TestSavedRevisionPreview(t *testing.T) {
 	run := func(decisions ...Choice) (*Result, error) {
 		return Run(ctx, "workflow://test/design", "working", document, Scenario{Decisions: decisions})
 	}
-	one, err := run(Choice{"review", "send"})
+	one, err := run(Choice{Step: "review", Outcome: "send"})
 	require.NoError(t, err)
 	require.Equal(t, "waiting", one.Run.Status)
 	require.Equal(t, "owner", one.Pending.Step)
-	finished, err := run(Choice{"review", "send"}, Choice{"owner", "send"})
+	finished, err := run(Choice{Step: "review", Outcome: "send"}, Choice{Step: "owner", Outcome: "send"})
 	require.NoError(t, err)
 	require.Nil(t, finished.Pending)
 	require.Equal(t, "approved", finished.Run.BusinessState)
 	require.Equal(t, "completed", finished.Run.Status)
 	require.Equal(t, []Visit{{Step: "review", Kind: "human", Outcome: "send"}, {Step: "owner", Kind: "human", Outcome: "send"}, {Step: "done", Kind: "terminal"}}, finished.Path)
-	_, err = run(Choice{"owner", "send"})
+	_, err = run(Choice{Step: "owner", Outcome: "send"})
 	require.ErrorContains(t, err, "current step is")
 }
 
@@ -131,7 +131,7 @@ func TestAgentFailureReview(t *testing.T) {
 		status, state string
 	}{
 		{"executor failure opens review", AgentSample{Step: "classify", ErrorCode: "executor_failed"}, nil, "waiting", "needs_review"},
-		{"human completes recovery", AgentSample{Step: "classify", ErrorCode: "executor_failed"}, []Choice{{"review", "approve"}}, "completed", "accepted"},
+		{"human completes recovery", AgentSample{Step: "classify", ErrorCode: "executor_failed"}, []Choice{{Step: "review", Outcome: "approve"}}, "completed", "accepted"},
 		{"success bypasses review", AgentSample{Step: "classify", Outcome: "ready", Outputs: map[string]json.RawMessage{"summary": json.RawMessage(`"classified"`)}}, nil, "completed", ""},
 		{"missing required result", AgentSample{Step: "classify", Outcome: "ready"}, nil, "failed", ""},
 	} {
@@ -189,6 +189,48 @@ func TestMissingVisitInput(t *testing.T) {
 			require.EqualValues(t, []Visit{{Step: "submit", Kind: tc.kind}}, result.Path)
 			require.Nil(t, result.Pending)
 			require.Nil(t, result.PendingAgent)
+		})
+	}
+}
+
+func TestHumanFileReworkPreview(t *testing.T) {
+	document, err := os.ReadFile("../../e2e/regression/cases/024_document_rework/definition.json")
+	require.NoError(t, err)
+	for _, tc := range []struct {
+		name, revised, wantError string
+	}{
+		{"amended draft delivered", "8", ""},
+		{"conflicting bytes at same revision", "7", "conflicting sample file revision"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			scenario := Scenario{
+				Files: []SampleFile{
+					{Port: "source", Kind: "document", Name: "request", Revision: "2", Content: "draft the notice"},
+					{Port: "evidence", Name: "appendix.pdf", Revision: "1", Content: "evidence"},
+					{Port: "link", Kind: "link", URL: "https://example.test/reference", Visibility: "public"},
+				},
+				Decisions: []Choice{
+					{Step: "draft", Outcome: "submit", Files: []SampleFile{{Kind: "document", Port: "draft", Name: "brief", Revision: "7", Content: "first draft"}}},
+					{Step: "review", Outcome: "revise"},
+					{Step: "draft", Outcome: "submit", Files: []SampleFile{{Kind: "document", Port: "draft", Name: "brief", Revision: tc.revised, Content: "amended draft", Visibility: "public"}}},
+					{Step: "review", Outcome: "approve"},
+				},
+			}
+			result, err := Run(t.Context(), "workflow://example/rework", "working", document, scenario)
+			if tc.wantError != "" {
+				require.ErrorContains(t, err, tc.wantError)
+				return
+			}
+			require.NoError(t, err)
+			require.Len(t, result.Path, 6)
+			first, second, delivery := result.Path[1], result.Path[3], result.Path[4]
+			require.Len(t, first.ReviewedFiles, 2)
+			require.Len(t, second.ReviewedFiles, 2)
+			require.Len(t, delivery.MessageAttachments, 2)
+			assert.EqualValues(t, []string{"completed", "delivered", "7", "8", "public", "https://example.test/reference"},
+				[]string{result.Run.Status, result.Run.BusinessState, first.ReviewedFiles[0].Revision, second.ReviewedFiles[0].Revision, delivery.MessageAttachments[0].Visibility, delivery.MessageAttachments[1].Target})
+			assert.EqualValues(t, second.ReviewedFiles[0], delivery.MessageAttachments[0])
+			assert.NotEqual(t, first.ReviewedFiles[0].Fingerprint, second.ReviewedFiles[0].Fingerprint)
 		})
 	}
 }

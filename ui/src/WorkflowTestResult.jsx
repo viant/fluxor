@@ -2,7 +2,7 @@ import React, {useState} from 'react';
 import WorkflowReview, {WorkflowReferences} from './WorkflowReview.jsx';
 import {referenceTypes} from './AgentPorts.jsx';
 
-export default function WorkflowTestResult({result, onChoose, onAgentResult, disabled = false}) {
+export default function WorkflowTestResult({result, onChoose, onDecision, onAgentResult, disabled = false}) {
   if (!result?.run) return null;
   const {run, path, pending, pendingAgent} = result;
   return <section className="fluxor-test-result" aria-label="Workflow test result">
@@ -15,15 +15,53 @@ export default function WorkflowTestResult({result, onChoose, onAgentResult, dis
       {path.map((visit, index) => <li key={index}>
         <strong>{visit.step}</strong>
         <span>{visit.kind}{visit.outcome && ` · ${visit.outcome}`}</span>
+        <WorkflowReferences references={visit.reviewedFiles} label="Reviewed files"/>
         <WorkflowReferences references={visit.agentAttachments} label="Files sent to agent"/>
         {visit.agentSample && <details><summary>Sample agent result</summary><pre>{JSON.stringify(visit.agentSample.errorCode || visit.agentSample.files?.length ? visit.agentSample : visit.agentSample.outputs || {}, null, 2)}</pre></details>}
-        {visit.message && <div><strong>Preview message to {visit.message.recipient}</strong><p>{visit.message.body}</p></div>}
+        {visit.message && <div><strong>Preview message to {visit.message.recipient}</strong><p>{visit.message.body}</p><WorkflowReferences references={visit.messageAttachments} label="Delivered files"/></div>}
       </li>)}
     </ol>
     {pendingAgent && <AgentSampleForm key={pendingAgent.step} agent={pendingAgent} disabled={disabled} onSubmit={onAgentResult}/>}
-    {pending && <WorkflowReview task={pending} legend={`Test an outcome for ${pending.step}`} disabled={disabled}
-      onChoose={outcome => onChoose(pending.step, outcome)}/>}
+    {pending && <HumanSampleForm key={pending.id || pending.step} task={pending} disabled={disabled} onSubmit={onDecision} onChoose={onChoose}/>}
   </section>;
+}
+
+function HumanSampleForm({task, disabled, onSubmit, onChoose}) {
+  const [files, setFiles] = useState([]);
+  function edit(id, fields) {
+    setFiles(rows => rows.map(row => row.id === id ? {...row, ...fields} : row));
+  }
+  function submit(outcome) {
+    if (!onSubmit) { onChoose(task.step, outcome); return; }
+    const samples = files.map(({id, ...file}) => file);
+    onSubmit({step: task.step, outcome, ...(samples.length ? {files: samples} : {})});
+  }
+  return <WorkflowReview task={task} legend={`Test an outcome for ${task.step}`} disabled={disabled} onChoose={submit}>
+    {onSubmit && <>
+      {files.map((file, index) => <fieldset key={file.id}>
+        <legend>Sample decision file {index + 1}</legend>
+        <label>Output port<input value={file.port} onChange={e => edit(file.id, {port: e.target.value})}/></label>
+        <label>Kind<select aria-label="Sample file kind" value={file.kind} onChange={e => edit(file.id, {kind: e.target.value, url: '', name: '', revision: '', content: ''})}>
+          {referenceTypes.map(kind => <option key={kind}>{kind}</option>)}
+        </select></label>
+        <SampleFileFields file={file} change={(name, value) => edit(file.id, {[name]: value})}/>
+        <button type="button" onClick={() => setFiles(rows => rows.filter(row => row.id !== file.id))}>Remove sample file</button>
+      </fieldset>)}
+      <button type="button" onClick={() => setFiles(rows => [...rows, {id: crypto.randomUUID(), kind: 'attachment', port: ''}])}>Add sample file</button>
+    </>}
+  </WorkflowReview>;
+}
+
+function SampleFileFields({file, change}) {
+  return <>
+    {file.kind === 'link' ? <label>URL<input type="url" value={file.url || ''} onChange={e => change('url', e.target.value)}/></label>
+      : <><label>Name<input value={file.name || ''} onChange={e => change('name', e.target.value)}/></label>
+        <label>Revision<input value={file.revision || ''} onChange={e => change('revision', e.target.value)}/></label>
+        <label>Sample content<textarea value={file.content || ''} onChange={e => change('content', e.target.value)}/></label></>}
+    <label>Visibility<select aria-label="Sample visibility" value={file.visibility || 'private'} onChange={e => change('visibility', e.target.value)}>
+      <option>private</option><option>public</option>
+    </select></label>
+  </>;
 }
 
 function AgentSampleForm({agent, disabled, onSubmit}) {
@@ -53,13 +91,7 @@ function AgentSampleForm({agent, disabled, onSubmit}) {
     {Object.keys(agent.outputs || {}).length > 0 && <p>{Object.entries(agent.outputs).map(([key, type]) => `${key} (${type})`).join(', ')}</p>}
     {referencePorts.map(([port, kind]) => <fieldset key={port}>
       <legend>Sample {kind} for {port}</legend>
-      {kind === 'link' ? <label>URL<input type="url" value={files[port].url} onChange={e => field(port, 'url', e.target.value)}/></label>
-        : <><label>Name<input value={files[port].name} onChange={e => field(port, 'name', e.target.value)}/></label>
-          <label>Revision<input value={files[port].revision} onChange={e => field(port, 'revision', e.target.value)}/></label>
-          <label>Sample content<textarea value={files[port].content} onChange={e => field(port, 'content', e.target.value)}/></label></>}
-      <label>Visibility<select value={files[port].visibility || 'private'} onChange={e => field(port, 'visibility', e.target.value)}>
-        <option>private</option><option>public</option>
-      </select></label>
+      <SampleFileFields file={files[port]} change={(name, value) => field(port, name, value)}/>
     </fieldset>)}
     {ports.some(([, kind]) => !referenceTypes.includes(kind)) && <label>Sample outputs (JSON)<textarea aria-label="Sample outputs (JSON)" value={text} onChange={e => setText(e.target.value)}/></label>}
     {error && <p role="alert">{error}</p>}
