@@ -29,9 +29,10 @@ import (
 const uri = "workflow://example/document-review"
 
 type host struct {
-	directory string
-	revision  string
-	document  []byte
+	reviewRace *reviewRace
+	directory  string
+	revision   string
+	document   []byte
 }
 
 func (h host) Admit(ctx context.Context, p workflow.Principal, r workflow.StartRequest) (*workflow.Revision, error) {
@@ -55,8 +56,12 @@ func (h host) Admit(ctx context.Context, p workflow.Principal, r workflow.StartR
 	}
 	return &workflow.Revision{Executors: pins, URI: uri, Provider: "fixture", Revision: h.revision, Fingerprint: sha256.Sum256(h.document), Document: h.document, SnapshotRef: uri + "/versions/" + h.revision, PolicyRef: "review-team"}, nil
 }
-func (host) AdmitAttachment(_ context.Context, p workflow.Principal, _ *workflow.Revision, in workflow.AttachmentInput) (*workflow.AdmittedAttachment, error) {
-	if (p.Scope.Account != "account-files" && p.Scope.Account != "account-decisions" && p.Scope.Account != "account-b") || p.Subject != "reviewer" {
+func (h host) AdmitAttachment(ctx context.Context, p workflow.Principal, _ *workflow.Revision, in workflow.AttachmentInput) (*workflow.AdmittedAttachment, error) {
+	if h.reviewRace != nil && p.Scope.Account == "account-assignments" && (p.Subject == "reviewer" || p.Subject == "observer") && in.Port == "signedReview" && in.Target == "file://fixture/review.pdf" {
+		if err := h.reviewRace.admit(ctx, p.Subject); err != nil {
+			return nil, err
+		}
+	} else if (p.Scope.Account != "account-files" && p.Scope.Account != "account-decisions" && p.Scope.Account != "account-b") || p.Subject != "reviewer" {
 		return nil, errors.New("file unavailable")
 	}
 	switch in.Target {
@@ -250,7 +255,11 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	svc, err := fluxor.Open(ctx, db, host{directory: *dir, revision: *revision, document: data})
+	authority := host{directory: *dir, revision: *revision, document: data}
+	if *revision == "role-review" {
+		authority.reviewRace = &reviewRace{ready: make(chan struct{})}
+	}
+	svc, err := fluxor.Open(ctx, db, authority)
 	if err != nil {
 		log.Fatal(err)
 	}

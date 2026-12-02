@@ -268,7 +268,25 @@ func (s *Service) Respond(ctx context.Context, p Principal, req DecisionRequest)
 			return nil, ErrDecisionDenied
 		}
 	}
+	resolveReceipt := func(cause error) (*DecisionReceipt, error) {
+		fresh, readErr := s.authorizedReview(ctx, p, scope[:], req.TaskID)
+		if readErr != nil {
+			return nil, readErr
+		}
+		if fresh.ReceiptHash != "" {
+			return decisionReceipt(fresh, req, p.Subject, requestHex)
+		}
+		if cause != nil {
+			return nil, cause
+		}
+		return nil, ErrDecisionConflict
+	}
 	next, err := s.db.nextVisitNumber(ctx, scope[:], row.RunId, graph, edge)
+	if errors.Is(err, ErrDecisionInput) {
+		// An identical submission can consume the last visit after this
+		// caller has already read the pending assignment.
+		return resolveReceipt(err)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -284,33 +302,24 @@ func (s *Service) Respond(ctx context.Context, p Principal, req DecisionRequest)
 	err = s.db.write(ctx, func(data *dml.Data) error {
 		return s.commitDecision(ctx, data, scope[:], p, row, req, raw, requestHex, edge, next, files, pin)
 	})
-	// A competing writer may have recorded this same request, including while
-	// this caller was waiting for a database lock.
-	fresh, readErr := s.authorizedReview(ctx, p, scope[:], req.TaskID)
-	if readErr != nil {
-		return nil, readErr
-	}
-	if fresh.ReceiptHash != "" {
-		return decisionReceipt(fresh, req, p.Subject, requestHex)
-	}
-	if err != nil {
-		return nil, err
-	}
-	return nil, ErrDecisionConflict
+	return resolveReceipt(err)
 }
 
 func (s *Service) commitDecision(ctx context.Context, data *dml.Data, scope []byte, p Principal, row *review.Review, req DecisionRequest, raw []byte, requestHex string, edge Transition, next int, files []admittedFile, pin ExecutorPin) error {
 	scopeHex, runHex, visitHex := hex.EncodeToString(scope), hex.EncodeToString(row.RunId), hex.EncodeToString(row.VisitId)
 	taskHex, actorHex := hexText(req.TaskID), hexText(p.Subject)
+	// Lock the task with its conditional update before inserting its child
+	// receipt. Concurrent reviewers otherwise both hold an InnoDB foreign-key
+	// read lock on the task when they try to upgrade it to a write lock.
+	task := &closetask.ClosetaskInput{ScopeHex: scopeHex, TaskHex: taskHex, AssigneeKind: row.AssigneeKind, AssigneeHex: hex.EncodeToString(row.AssigneeKey), StepVersion: row.StepVersion, ReviewHex: req.ReviewHash}
+	if err := closetask.NewClosetaskHandlerQueueStatement(data, task, &closetask.ClosetaskOutput{}); err != nil {
+		return err
+	}
 	receipt := &decide.DecideInput{
 		ScopeHex: scopeHex, TaskHex: taskHex, KeyHex: hexText(req.Key), RequestHex: requestHex, ActorHex: actorHex,
 		OutcomeHex: hexText(req.Outcome), ReviewHex: req.ReviewHash, StepVersion: row.StepVersion, Policy: row.StepPolicy, ResponseHex: hex.EncodeToString(raw),
 	}
 	if err := decide.NewDecideHandlerQueueStatement(data, receipt, &decide.DecideOutput{}); err != nil {
-		return err
-	}
-	task := &closetask.ClosetaskInput{ScopeHex: scopeHex, TaskHex: taskHex, AssigneeKind: row.AssigneeKind, AssigneeHex: hex.EncodeToString(row.AssigneeKey), StepVersion: row.StepVersion, ReviewHex: req.ReviewHash}
-	if err := closetask.NewClosetaskHandlerQueueStatement(data, task, &closetask.ClosetaskOutput{}); err != nil {
 		return err
 	}
 	visit := &closestep.ClosestepInput{NewStatus: "completed", ScopeHex: scopeHex, RunHex: runHex, VisitHex: visitHex, StepVersion: row.StepVersion}

@@ -26,8 +26,11 @@ def call(actor, method, arguments):
 
 
 def submit(actor):
-    return call(actor, "workflow_respond", {"taskId": task_id, "expectedStepVersion": version,
-                "reviewHash": fingerprint, "key": "accept-review", "outcome": "approve"})
+    return call(actor, "workflow_respond", {
+        "taskId": task_id, "expectedStepVersion": version, "reviewHash": fingerprint,
+        "key": "accept-review", "outcome": "approve",
+        "attachments": [{"port": "signedReview", "target": "file://fixture/review.pdf"}],
+    })
 
 
 def review(actor):

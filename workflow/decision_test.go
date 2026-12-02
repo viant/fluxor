@@ -5,12 +5,15 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"errors"
-	"github.com/stretchr/testify/require"
-	"github.com/viant/fluxor/schema"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"github.com/viant/fluxor/schema"
 )
 
 type decisionTestHost struct {
@@ -100,4 +103,75 @@ func TestDecisionTransaction(t *testing.T) {
 			}
 		})
 	}
+}
+
+type delayedDecisionHost struct {
+	decisionTestHost
+	checked   chan struct{}
+	release   chan struct{}
+	delayOnce sync.Once
+}
+
+type delayDecision struct{}
+
+func (h *delayedDecisionHost) AuthorizeHumanDecision(ctx context.Context, p Principal, access TaskAccess) (bool, error) {
+	if ctx.Value(delayDecision{}) != nil {
+		h.delayOnce.Do(func() {
+			close(h.checked)
+			select {
+			case <-h.release:
+			case <-ctx.Done():
+			}
+		})
+	}
+	return h.decisionTestHost.AuthorizeHumanDecision(ctx, p, access)
+}
+
+func TestDecisionReplayAcrossVisitLimit(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	db, err := sql.Open("sqlite3", filepath.Join(t.TempDir(), "retry.db")+"?_foreign_keys=on")
+	require.NoError(t, err)
+	defer db.Close()
+	_, err = db.Exec(schema.Workflow)
+	require.NoError(t, err)
+	store, err := NewDatabase(ctx, db)
+	require.NoError(t, err)
+	defer store.Close(ctx)
+	// Both submissions may observe an open task. The second observation of the
+	// destination visit count must still return the first submission's receipt.
+	document := strings.Replace(decisionTestGraph, `"accepted":{"task":"finish"}`, `"accepted":{"task":"finish","maxVisits":1}`, 1)
+	h := &delayedDecisionHost{decisionTestHost: decisionTestHost{document: []byte(document)}, checked: make(chan struct{}), release: make(chan struct{})}
+	s, err := NewService(store, h)
+	require.NoError(t, err)
+	p := Principal{Subject: "reviewer", Scope: Scope{"issuer", "tenant", "account", "workspace"}}
+	_, err = s.Start(ctx, p, StartRequest{URI: "workflow://review", Key: "one"})
+	require.NoError(t, err)
+	_, err = s.WorkNext(ctx, time.Minute)
+	require.NoError(t, err)
+	page, err := s.ListAssignments(ctx, p, AssignmentRequest{})
+	require.NoError(t, err)
+	require.Len(t, page.Tasks, 1)
+	task := page.Tasks[0]
+	req := DecisionRequest{TaskID: task.ID, Key: "answer", Outcome: "accept", ReviewHash: task.ReviewHash, ExpectedStepVersion: task.StepVersion}
+	type result struct {
+		receipt *DecisionReceipt
+		err     error
+	}
+	resumed := make(chan result, 1)
+	go func() {
+		v, e := s.Respond(context.WithValue(ctx, delayDecision{}, true), p, req)
+		resumed <- result{v, e}
+	}()
+	select {
+	case <-h.checked:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	receipt, err := s.Respond(ctx, p, req)
+	close(h.release)
+	require.NoError(t, err)
+	got := <-resumed
+	require.NoError(t, got.err)
+	assert.EqualValues(t, receipt, got.receipt)
 }
