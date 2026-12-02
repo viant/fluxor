@@ -254,6 +254,56 @@ pipeline:
           JSONBody:
             id: wrongStatus
             error: {code: -32602}
+  countVisible:
+    action: run
+    request: '@../../common/call_tool'
+    failOnAssertion: true
+    params:
+      url: $workflowURL
+      token: fixture-tasks
+      method: workflow_count_assignments
+      args: $AsMap('{}')
+      expected: {result: {structuredContent: {count: 3}}}
+  countCompleted:
+    action: run
+    request: '@../../common/call_tool'
+    failOnAssertion: true
+    params:
+      url: $workflowURL
+      token: fixture-tasks
+      method: workflow_count_assignments
+      args: {status: completed}
+      expected: {result: {structuredContent: {count: 1}}}
+  countExpired:
+    action: run
+    request: '@../../common/call_tool'
+    failOnAssertion: true
+    params:
+      url: $workflowURL
+      token: fixture-tasks
+      method: workflow_count_assignments
+      args: {status: expired}
+      expected: {result: {structuredContent: {count: 1}}}
+  countCancelled:
+    action: run
+    request: '@../../common/call_tool'
+    failOnAssertion: true
+    params:
+      url: $workflowURL
+      token: fixture-tasks
+      method: workflow_count_assignments
+      args: {status: cancelled}
+      expected: {result: {structuredContent: {count: 1}}}
+  invalidCountStatus:
+    action: run
+    request: '@../../common/call_tool'
+    failOnAssertion: true
+    params:
+      url: $workflowURL
+      token: fixture-tasks
+      method: workflow_count_assignments
+      args: {status: unknown}
+      expected: {error: {code: -32602}}
   persisted:
     action: dsunit:query
     datastore: fluxor

@@ -17,6 +17,10 @@ type GetRequest struct {
 	ID string `json:"id"`
 }
 
+type AssignmentCountRequest struct {
+	Status string `json:"status,omitempty"`
+}
+
 // ResolvePrincipal obtains the verified identity from the request's host context.
 type ResolvePrincipal func(context.Context) (workflow.Principal, error)
 
@@ -58,6 +62,18 @@ func New(ctx context.Context, svc *workflow.Service, resolve ResolvePrincipal) (
 				in = &workflow.AssignmentRequest{}
 			}
 			return result(svc.ListAssignments(ctx, p, *in))
+		}); err != nil {
+			return err
+		}
+		if err := protocol.RegisterTool[*AssignmentCountRequest, *workflow.AssignmentCount](h.Registry, "workflow_count_assignments", "Count your visible human workflow tasks in the current workspace. Status defaults to active and also accepts completed, cancelled or expired.", func(ctx context.Context, in *AssignmentCountRequest) (*schema.CallToolResult, *jsonrpc.Error) {
+			p, err := resolve(ctx)
+			if err != nil {
+				return nil, jsonrpc.NewError(-32001, "authentication required", nil)
+			}
+			if in == nil {
+				in = &AssignmentCountRequest{}
+			}
+			return result(svc.CountAssignments(ctx, p, in.Status))
 		}); err != nil {
 			return err
 		}

@@ -9,6 +9,16 @@ pipeline:
       method: workflow_list_assignments
       args: {status: active}
       expected: {result: {structuredContent: {'@length@tasks': 0}}}
+  count:
+    action: run
+    request: '@../call_tool'
+    failOnAssertion: true
+    params:
+      url: $workflowURL
+      token: $params.caller
+      method: workflow_count_assignments
+      args: {status: active}
+      expected: {result: {structuredContent: {count: 0}}}
   read:
     action: run
     request: '@../call_tool'

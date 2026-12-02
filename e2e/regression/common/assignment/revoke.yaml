@@ -9,6 +9,16 @@ pipeline:
       method: workflow_get_assignment
       args: {id: '$taskID'}
       expected: {result: {structuredContent: {step: review, status: active, stepVersion: 2, runId: '$runID'}}}
+  countBeforeRemoval:
+    action: run
+    request: '@../call_tool'
+    failOnAssertion: true
+    params:
+      url: $workflowURL
+      token: fixture-assignment-reviewer
+      method: workflow_count_assignments
+      args: {status: active}
+      expected: {result: {structuredContent: {count: 1}}}
   revoke:
     action: exec:run
     strictCompletion: true
