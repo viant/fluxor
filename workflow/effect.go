@@ -25,13 +25,21 @@ func (v *effectVisit) principal() Principal {
 	return Principal{Scope: Scope{Issuer: string(r.IssuerId), Tenant: string(r.TenantId), Account: string(r.AccountId), Workspace: string(r.WorkspaceId)}, Subject: string(r.OwnerSubject)}
 }
 
-func (s *Service) loadEffect(ctx context.Context, lease *DispatchLease, kind string) (*effectVisit, error) {
-	r, err := s.db.entry(ctx, lease)
+func (d *Database) leasedEffectEntry(ctx context.Context, lease *DispatchLease) (*entry.Entry, error) {
+	r, err := d.entry(ctx, lease)
 	if err != nil {
 		return nil, err
 	}
 	if r.Status == nil || *r.Status != "leased" || r.LeaseToken == nil || *r.LeaseToken != lease.Token || r.ClaimVersion != lease.Version || r.Unexpired != 1 || r.StepStatus != "waiting" || r.RunStatus != "waiting" {
 		return nil, ErrLeaseLost
+	}
+	return r, nil
+}
+
+func (s *Service) loadEffect(ctx context.Context, lease *DispatchLease, kind string) (*effectVisit, error) {
+	r, err := s.db.leasedEffectEntry(ctx, lease)
+	if err != nil {
+		return nil, err
 	}
 	document, err := pinnedDocument(r.CheckpointBytes, r.DefinitionHash)
 	if err != nil {

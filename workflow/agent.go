@@ -111,6 +111,15 @@ func (s *Service) runAgent(ctx context.Context, l *DispatchLease) error {
 		if *v.row.AttemptStatus != "queued" {
 			return errors.New("acknowledged agent run unavailable for reconciliation")
 		}
+		// The lookup can outlive the grant on a private input or the worker's
+		// lease. Rebuild the authorized request before the first submission.
+		request, err = s.agentExecution(ctx, v)
+		if err != nil {
+			return err
+		}
+		if _, err := s.db.leasedEffectEntry(ctx, l); err != nil {
+			return err
+		}
 		result, err = executor.EnsureAgent(ctx, request)
 		if err != nil {
 			return fmt.Errorf("submit workflow agent: %w", err)

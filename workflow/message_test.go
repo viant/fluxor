@@ -18,10 +18,14 @@ type messageTestHost struct {
 	receipt      string
 	sends        int
 	beforeReturn func()
+	afterLookup  func()
 	lookupErr    error
 }
 
 func (h *messageTestHost) LookupMessage(context.Context, MessageDelivery) (string, error) {
+	if h.afterLookup != nil {
+		h.afterLookup()
+	}
 	return h.receipt, h.lookupErr
 }
 func (h *messageTestHost) EnsureMessage(context.Context, MessageDelivery) (string, error) {
@@ -44,6 +48,7 @@ func TestMessageReconciliation(t *testing.T) {
 		name string
 		want snapshot
 	}{
+		{"expired during lookup", snapshot{"waiting", "waiting", "leased", 2, 1, 0}},
 		{"expired after send", snapshot{"waiting", "waiting", "leased", 2, 1, 1}},
 		{"rollback after receipt", snapshot{"waiting", "waiting", "leased", 2, 1, 1}},
 		{"unavailable readback", snapshot{"waiting", "waiting", "leased", 2, 1, 0}},
@@ -71,6 +76,8 @@ func TestMessageReconciliation(t *testing.T) {
 				require.NoError(t, err)
 			}
 			switch tc.name {
+			case "expired during lookup":
+				host.afterLookup = expire
 			case "expired after send":
 				host.beforeReturn = expire
 			case "rollback after receipt":
@@ -89,6 +96,7 @@ func TestMessageReconciliation(t *testing.T) {
 			assert.EqualValues(t, tc.want, got)
 			_, err = db.Exec("DROP TRIGGER IF EXISTS message_fault")
 			require.NoError(t, err)
+			host.afterLookup = nil
 			host.lookupErr = nil
 			host.beforeReturn = nil
 			expire()

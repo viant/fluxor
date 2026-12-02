@@ -127,6 +127,9 @@ func (s *Service) deliverMessage(ctx context.Context, lease *DispatchLease) erro
 				return err
 			}
 		}
+		if _, err := s.db.leasedEffectEntry(ctx, lease); err != nil {
+			return err
+		}
 		receipt, err = channel.EnsureMessage(ctx, delivery)
 		if err != nil {
 			return fmt.Errorf("deliver workflow message: %w", err)

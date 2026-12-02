@@ -103,7 +103,12 @@ func TestPinnedAgentInput(t *testing.T) {
 				require.Empty(t, host.access)
 				return
 			}
-			require.Len(t, host.access, 1)
+			if tc.grant {
+				require.Len(t, host.access, 2)
+				assert.EqualValues(t, host.access[0], host.access[1])
+			} else {
+				require.Len(t, host.access, 1)
+			}
 			a := host.access[0]
 			assert.EqualValues(t, []any{p, pin, run.ID, "draft", "review", "review", "review", "private-draft", "author"},
 				[]any{a.Principal, a.Executor, a.RunID, a.Input, a.RunPolicy, a.ConsumerPolicy, a.ProducerPolicy, a.ValuePolicy, a.Owner})
