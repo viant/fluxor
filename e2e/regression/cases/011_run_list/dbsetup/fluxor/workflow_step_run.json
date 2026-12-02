@@ -1,0 +1,26 @@
+[
+  {
+    "scope_id": "$Base64Decode('bHeo+wDiHGNp7BAk09AwXe7LtT9MMYLH6SVa4JsB94E=')",
+    "run_id": "$Base64Decode('cnVuLWU=')",
+    "visit_id": "$Base64Decode('cHJldmlvdXMtdmlzaWJsZQ==')",
+    "node_id": "earlier",
+    "visit_no": 1,
+    "status": "ready",
+    "step_version": 1,
+    "owner_subject": "reviewer",
+    "policy_ref": "review-team",
+    "created_at": "2020-01-01 00:00:01"
+  },
+  {
+    "scope_id": "$Base64Decode('bHeo+wDiHGNp7BAk09AwXe7LtT9MMYLH6SVa4JsB94E=')",
+    "run_id": "$Base64Decode('cnVuLWU=')",
+    "visit_id": "$Base64Decode('Y3VycmVudC1yZXN0cmljdGVk')",
+    "node_id": "restricted-step",
+    "visit_no": 1,
+    "status": "waiting",
+    "step_version": 1,
+    "owner_subject": "reviewer",
+    "policy_ref": "private-team",
+    "created_at": "2020-01-01 00:00:02"
+  }
+]

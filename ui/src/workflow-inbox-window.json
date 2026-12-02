@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "format": "window.bundle",
+  "targets": [{"target": {}, "variant": "shared"}],
+  "variants": {
+    "shared": {
+      "window": {
+        "windowKey": "workflow-inbox",
+        "namespace": "workflowInbox",
+        "title": "Workflow inbox",
+        "view": {
+          "content": {
+            "id": "workflow-inbox",
+            "sizingMode": "content",
+            "fetchData": false,
+            "containers": [
+              {
+                "id": "inbox-navigation",
+                "fetchData": false,
+                "toolbar": {
+                  "items": [
+                    {"id": "assignments", "label": "Assignments", "hideLabel": false, "on": [{"event": "onClick", "handler": "workflowInbox.assignments"}]},
+                    {"id": "runs", "label": "Runs", "hideLabel": false, "on": [{"event": "onClick", "handler": "workflowInbox.runs"}]}
+                  ]
+                }
+              },
+              {"id": "inbox-content", "fetchData": false, "hostContent": {"slot": "content"}}
+            ]
+          }
+        },
+        "actions": {
+          "code": "({ assignments: () => context.services.workflowInbox.assignments(), runs: () => context.services.workflowInbox.runs() })"
+        }
+      }
+    }
+  }
+}

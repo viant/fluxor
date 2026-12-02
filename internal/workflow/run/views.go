@@ -27,4 +27,11 @@ type Run struct {
 	CreatedAt             *time.Time `json:"createdAt" sqlx:"created_at,required=true"`
 	UpdatedAt             *time.Time `json:"updatedAt" sqlx:"updated_at,required=true"`
 	EndedAt               *time.Time `json:"endedAt" sqlx:"ended_at"`
+	CurrentVisitId        []byte     `json:"currentVisitId" sqlx:"current_visit_id"`
+	CurrentNodeId         []byte     `json:"currentNodeId" sqlx:"current_node_id"`
+	CurrentOwner          []byte     `json:"currentOwner" sqlx:"current_owner"`
+	CurrentPolicy         string     `json:"currentPolicy" sqlx:"current_policy"`
+	CurrentVisitNo        int        `json:"currentVisitNo" sqlx:"current_visit_no"`
+	CurrentStatus         string     `json:"currentStatus" sqlx:"current_status"`
+	CurrentStepVersion    int        `json:"currentStepVersion" sqlx:"current_step_version"`
 }

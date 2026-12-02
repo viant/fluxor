@@ -36,9 +36,11 @@ Start and decision requests accept `kind` on each reference. A managed `document
 
 AI Studio’s **Test locally** tab runs a selected saved workflow in a disposable SQLite database. It displays the visited steps and lets the author try each available human outcome. The Studio test method also accepts a scenario such as `{"decisions":[{"step":"review","outcome":"approve"}]}`. Omitting decisions stops the preview at the first human wait.
 
-## Human review inbox
+## Workflow inbox
 
 Embed `WorkflowInbox` from `fluxor-ui` in a host authenticated as the reviewer. Its `callTool(name, args)` prop returns the runtime MCP result’s `structuredContent` and throws on error. Preserve the MCP error code on `error.code` so a revoked or superseded review refreshes from the server. Mount it with a React key that changes with the authenticated account and workspace. The inbox pages active and historical tasks, loads the selected review materials and records an outcome with the reviewed hash and step version. A retry after a lost response uses the same request key. A host that already lists notifications can embed `WorkflowAssignment` with `taskID`, `callTool` and `onDecision(receipt)` to open one task directly. Pass `openReference(reference)` to open a versioned document or file through the host’s artifact service.
+
+The **Runs** view lists authorized workflow runs by status. Open a run to see its pinned definition revision, business state and visible files. For a running or waiting workflow, `workflow_get_run` also returns `currentVisit` when the step-history authority grants access. The visit ID opens `workflow_get_step_run`. Completed, failed and cancelled runs omit the current visit.
 
 Use `workflow_get_step_run` with the `runId` and `visitId` from an assignment or decision receipt to inspect one visit. The host implements `workflow.StepHistoryAuthority` to authorize the visit and separately grant access to its decision outcome and note. Fluxor also checks current run access and filters each visit-bound reference through its artifact policy. The reviewer inbox opens this read from **Visit history** on a completed task. Hosts without a history authority return the same result as an unknown visit.
 

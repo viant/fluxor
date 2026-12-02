@@ -23,5 +23,12 @@ SELECT runs.*,
        CAST(runs.definition_revision AS []byte),
        CAST(runs.definition_hash AS []byte),
        CAST(runs.business_state AS []byte),
-       CAST(runs.checkpoint_bytes AS []byte)
+       CAST(runs.checkpoint_bytes AS []byte),
+       CAST(runs.current_visit_id AS []byte),
+       CAST(runs.current_node_id AS []byte),
+       CAST(runs.current_owner AS []byte),
+       CAST(runs.current_policy AS string),
+       CAST(runs.current_visit_no AS int),
+       CAST(runs.current_status AS string),
+       CAST(runs.current_step_version AS int)
 FROM (${embed:sql/runs.sql}) runs

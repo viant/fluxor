@@ -193,6 +193,26 @@ pipeline:
             result:
               structuredContent:
                 "@length@runs": 0
+  restrictedCurrentVisit:
+    action: run
+    request: '@../../common/call_tool'
+    failOnAssertion: true
+    params:
+      url: $workflowURL
+      token: fixture-runs
+      method: workflow_get_run
+      args: {id: run-e}
+      expected: {result: {structuredContent: {id: run-e, status: waiting, currentVisit: '@!exists@'}}}
+  restrictedVisitDetails:
+    action: run
+    request: '@../../common/call_tool'
+    failOnAssertion: true
+    params:
+      url: $workflowURL
+      token: fixture-runs
+      method: workflow_get_step_run
+      args: {runId: run-e, visitId: current-restricted}
+      expected: {error: {code: -32004}}
   persisted:
     action: dsunit:query
     datastore: fluxor

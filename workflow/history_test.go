@@ -39,6 +39,14 @@ func TestVisitHistoryAppliesCurrentPolicy(t *testing.T) {
 	p := Principal{Subject: "reviewer", Scope: Scope{"issuer", "tenant", "account", "workspace"}}
 	run, err := service.Start(ctx, p, StartRequest{URI: "workflow://history/review", Key: "start"})
 	require.NoError(t, err)
+	require.Nil(t, run.CurrentVisit)
+	host.grant = StepHistoryGrant{Visible: true}
+	ready, err := service.Get(ctx, p, run.ID)
+	require.NoError(t, err)
+	require.NotNil(t, ready.CurrentVisit)
+	expected := CurrentVisit{VisitID: ready.CurrentVisit.VisitID, Step: "review", Visit: 1, Status: "ready", StepVersion: 1}
+	assert.NotEmpty(t, expected.VisitID)
+	assert.EqualValues(t, expected, *ready.CurrentVisit)
 	worked, err := service.WorkNext(ctx, time.Minute)
 	require.NoError(t, err)
 	require.True(t, worked)
@@ -46,6 +54,16 @@ func TestVisitHistoryAppliesCurrentPolicy(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, page.Tasks, 1)
 	task := page.Tasks[0]
+	waiting, err := service.Get(ctx, p, run.ID)
+	require.NoError(t, err)
+	expected.Status, expected.StepVersion = "waiting", task.StepVersion
+	assert.EqualValues(t, task.VisitID, expected.VisitID)
+	require.EqualValues(t, &expected, waiting.CurrentVisit)
+	host.grant = StepHistoryGrant{}
+	hidden, err := service.Get(ctx, p, run.ID)
+	require.NoError(t, err)
+	assert.Nil(t, hidden.CurrentVisit)
+	host.grant = StepHistoryGrant{Visible: true}
 	_, err = service.Respond(ctx, p, DecisionRequest{TaskID: task.ID, Key: "once", ReviewHash: task.ReviewHash, ExpectedStepVersion: task.StepVersion, Outcome: "accept", Note: "reviewed"})
 	require.NoError(t, err)
 	req := StepRunRequest{RunID: run.ID, VisitID: task.VisitID}
@@ -76,4 +94,16 @@ func TestVisitHistoryAppliesCurrentPolicy(t *testing.T) {
 			assert.EqualValues(t, tc.outcome, detail.Outcome)
 		})
 	}
+	host.grant = StepHistoryGrant{Visible: true}
+	next, err := service.Get(ctx, p, run.ID)
+	require.NoError(t, err)
+	require.NotNil(t, next.CurrentVisit)
+	require.EqualValues(t, "accepted", next.CurrentVisit.Step)
+	require.NotEqual(t, task.VisitID, next.CurrentVisit.VisitID)
+	_, err = service.WorkNext(ctx, time.Minute)
+	require.NoError(t, err)
+	terminal, err := service.Get(ctx, p, run.ID)
+	require.NoError(t, err)
+	assert.EqualValues(t, "completed", terminal.Status)
+	assert.Nil(t, terminal.CurrentVisit)
 }

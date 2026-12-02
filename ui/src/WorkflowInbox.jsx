@@ -1,36 +1,54 @@
-import React, {useEffect, useRef, useState} from 'react';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
 import WorkflowReview, {WorkflowReferences} from './WorkflowReview.jsx';
 
-const statuses = ['active', 'completed', 'cancelled', 'expired'];
+import FluxorWindow from './FluxorWindow.jsx';
+import metadata from './workflow-inbox-window.json';
+
+const assignmentStatuses = ['active', 'completed', 'cancelled', 'expired'];
+const runStatuses = ['running', 'waiting', 'completed', 'failed', 'cancelled'];
 
 // callTool(name, args) returns the authenticated Fluxor tool's structuredContent.
 // Mount a new inbox when the host changes the authenticated workspace.
 export default function WorkflowInbox({callTool, openReference}) {
-  const [status, setStatus] = useState('active');
-  const [taskID, setTaskID] = useState('');
+  const [view, setView] = useState('assignments');
+  const services = useMemo(() => ({
+    workflowInbox: {assignments: () => setView('assignments'), runs: () => setView('runs')},
+  }), []);
+  const content = <InboxView key={view} view={view} callTool={callTool} openReference={openReference}/>;
+  return <FluxorWindow uri="window://fluxor/workflow-inbox" bundle={metadata} services={services} slots={{content}}/>;
+}
+
+function InboxView({view, callTool, openReference}) {
+  const runs = view === 'runs';
+  const title = runs ? 'Workflow runs' : 'Workflow assignments';
+  const [status, setStatus] = useState(runs ? '' : 'active');
+  const [selectedID, setSelectedID] = useState('');
   const [receipt, setReceipt] = useState(null);
   function changeStatus(next) {
-    setTaskID('');
+    setSelectedID('');
     setReceipt(null);
     setStatus(next);
   }
-  return <section className="fluxor-inbox" aria-label="Workflow assignments">
-    <h2>Workflow assignments</h2>
+  return <section className="fluxor-inbox" aria-label={title}>
+    <h2>{title}</h2>
     {receipt && <p role="status">Recorded {receipt.outcome}.</p>}
-    {taskID ? <>
-      <button type="button" onClick={() => setTaskID('')}>Back to assignments</button>
-      <WorkflowAssignment key={taskID} taskID={taskID} callTool={callTool} openReference={openReference}
-        onDecision={value => {setReceipt(value); setTaskID('');}}/>
+    {selectedID ? <>
+      <button type="button" onClick={() => setSelectedID('')}>Back to {view}</button>
+      {runs
+        ? <RunDetail key={selectedID} runID={selectedID} callTool={callTool} openReference={openReference}/>
+        : <WorkflowAssignment key={selectedID} taskID={selectedID} callTool={callTool} openReference={openReference}
+            onDecision={value => {setReceipt(value); setSelectedID('');}}/>}
     </> : <>
       <label>Status <select aria-label="Status" value={status} onChange={event => changeStatus(event.target.value)}>
-        {statuses.map(value => <option key={value} value={value}>{value}</option>)}
+        {runs && <option value="">All</option>}
+        {(runs ? runStatuses : assignmentStatuses).map(value => <option key={value} value={value}>{value}</option>)}
       </select></label>
-      <TaskPage key={status} status={status} callTool={callTool} select={id => {setReceipt(null); setTaskID(id);}}/>
+      <InboxPage key={status} view={view} status={status} callTool={callTool} select={id => {setReceipt(null); setSelectedID(id);}}/>
     </>}
   </section>;
 }
 
-function TaskPage({status, callTool, select}) {
+function InboxPage({view, status, callTool, select}) {
   const [cursors, setCursors] = useState(['']);
   const [page, setPage] = useState(null);
   const [error, setError] = useState('');
@@ -41,27 +59,74 @@ function TaskPage({status, callTool, select}) {
     setPage(null); setError('');
     (async () => {
       try {
-        const result = await callTool('workflow_list_assignments', {status, pageSize: 20, cursor});
+        const result = await callTool(view === 'runs' ? 'workflow_list_runs' : 'workflow_list_assignments', {status, pageSize: 20, cursor});
         if (current) setPage(result);
       } catch (err) {
         if (current) setError(err.message);
       }
     })();
     return () => {current = false;};
-  }, [callTool, status, cursor, refresh]);
+  }, [callTool, view, status, cursor, refresh]);
   return <>
     <button type="button" onClick={() => setRefresh(n => n + 1)}>Refresh</button>
     {error && <p role="alert">{error}</p>}
-    {!page && !error && <p role="status">Loading assignments…</p>}
+    {!page && !error && <p role="status">Loading {view}…</p>}
     {page && <>
-      {page.tasks?.length ? <ul>{page.tasks.map(task => <li key={task.id}>
-        <button type="button" onClick={() => select(task.id)}>{task.step}</button>
-        <small>Run {task.runId} · {task.openedAt}</small>
-      </li>)}</ul> : <p>No {status} assignments.</p>}
+      {(page.runs || page.tasks)?.length ? <ul>
+        {page.runs?.map(run => <li key={run.id}>
+          <button type="button" onClick={() => select(run.id)}>{run.uri}</button>
+          <small>Run {run.id} · {run.status} · {run.createdAt}</small>
+        </li>)}
+        {page.tasks?.map(task => <li key={task.id}>
+          <button type="button" onClick={() => select(task.id)}>{task.step}</button>
+          <small>Run {task.runId} · {task.openedAt}</small>
+        </li>)}
+      </ul> : <p>No {status && status+' '}{view}.</p>}
       {cursors.length > 1 && <button type="button" onClick={() => setCursors(cursors.slice(0, -1))}>Previous page</button>}
       {page.nextCursor && <button type="button" onClick={() => setCursors([...cursors, page.nextCursor])}>Next page</button>}
     </>}
   </>;
+}
+
+function RunDetail({runID, callTool, openReference}) {
+  const [run, setRun] = useState(null);
+  const [error, setError] = useState('');
+  const [revision, setRevision] = useState(0);
+  const [inspect, setInspect] = useState(false);
+  useEffect(() => {
+    let current = true;
+    (async () => {
+      try {
+        const result = await callTool('workflow_get_run', {id: runID});
+        if (current) setRun(result);
+      } catch (err) {
+        if (current) setError(err.message);
+      }
+    })();
+    return () => {current = false;};
+  }, [runID, callTool, revision]);
+  function refresh() {
+    setRun(null);
+    setError('');
+    setInspect(false);
+    setRevision(value => value + 1);
+  }
+  return <section aria-label="Run details">
+    <button type="button" onClick={refresh}>Refresh run</button>
+    {error && <p role="alert">{error}</p>}
+    {!run && !error && <p role="status">Loading run…</p>}
+    {run && <>
+      <h3>{run.uri}</h3>
+      <p>Run {run.id} · Definition revision {run.revision}</p>
+      <p>Status · {run.status}{run.businessState && <> · {run.businessState}</>}</p>
+      {run.currentVisit && <>
+        <p>Current step · {run.currentVisit.step} · Visit {run.currentVisit.visit} · {run.currentVisit.status}</p>
+        <button type="button" aria-expanded={inspect} onClick={() => setInspect(value => !value)}>Visit details</button>
+        {inspect && <VisitHistory runID={run.id} visitID={run.currentVisit.visitId} callTool={callTool} openReference={openReference}/>}
+      </>}
+      <WorkflowReferences references={run.references} openReference={openReference} label="Run files"/>
+    </>}
+  </section>;
 }
 
 export function WorkflowAssignment(props) {
@@ -132,26 +197,26 @@ function AssignmentForm({taskID, callTool, openReference, onDecision}) {
     </WorkflowReview>}
     {task?.status === 'completed' && <button type="button" aria-expanded={showHistory}
       onClick={() => setShowHistory(value => !value)}>Visit history</button>}
-    {showHistory && <VisitHistory task={task} callTool={callTool} openReference={openReference}/>}
+    {showHistory && <VisitHistory runID={task.runId} visitID={task.visitId} callTool={callTool} openReference={openReference}/>}
     {retry && <button type="button" disabled={busy} onClick={() => send(retry)}>Retry decision</button>}
   </>;
 }
 
-function VisitHistory({task, callTool, openReference}) {
+function VisitHistory({runID, visitID, callTool, openReference}) {
   const [visit, setVisit] = useState(null);
   const [error, setError] = useState('');
   useEffect(() => {
     let current = true;
     (async () => {
       try {
-        const result = await callTool('workflow_get_step_run', {runId: task.runId, visitId: task.visitId});
+        const result = await callTool('workflow_get_step_run', {runId: runID, visitId: visitID});
         if (current) setVisit(result);
       } catch (err) {
         if (current) setError(err.message);
       }
     })();
     return () => {current = false;};
-  }, [task.runId, task.visitId, callTool]);
+  }, [runID, visitID, callTool]);
   if (error) return <p role="alert">{error}</p>;
   if (!visit) return <p role="status">Loading visit…</p>;
   return <section aria-label="Visit history">

@@ -78,6 +78,7 @@ type StartRequest struct {
 
 // Summary excludes private checkpoint bytes and host policy references.
 type Summary struct {
+	CurrentVisit  *CurrentVisit    `json:"currentVisit,omitempty"`
 	BusinessState string           `json:"businessState,omitempty"`
 	ID            string           `json:"id"`
 	URI           string           `json:"uri"`
@@ -86,6 +87,15 @@ type Summary struct {
 	Status        string           `json:"status"`
 	Version       int              `json:"version"`
 	References    []BoundReference `json:"references,omitempty"`
+}
+
+// CurrentVisit identifies the reached visit at this run version.
+type CurrentVisit struct {
+	VisitID     string `json:"visitId"`
+	Step        string `json:"step"`
+	Visit       int    `json:"visit"`
+	Status      string `json:"status"`
+	StepVersion int    `json:"stepVersion"`
 }
 
 // RunAccess is resolved by the host from the caller's current, scoped roles.
@@ -139,6 +149,20 @@ func (s *Service) describe(ctx context.Context, p Principal, row *run.Run, acces
 	result, err := summary(row)
 	if err != nil {
 		return nil, err
+	}
+	if authority, ok := s.host.(StepHistoryAuthority); ok && len(row.CurrentVisitId) != 0 {
+		access := StepHistoryAccess{
+			RunID: result.ID, VisitID: string(row.CurrentVisitId), Owner: string(row.CurrentOwner),
+			RunPolicy: *row.PolicyRef, StepPolicy: row.CurrentPolicy,
+		}
+		grant, err := authority.AuthorizeStepHistory(ctx, p, access)
+		if err != nil && !errors.Is(err, ErrRunDenied) && !errors.Is(err, ErrRunNotFound) {
+			return nil, err
+		}
+		if err == nil && grant.Visible {
+			result.CurrentVisit = &CurrentVisit{VisitID: access.VisitID, Step: string(row.CurrentNodeId),
+				Visit: row.CurrentVisitNo, Status: row.CurrentStatus, StepVersion: row.CurrentStepVersion}
+		}
 	}
 	result.References, err = s.references(ctx, p, row.ScopeId, row.RunId, "", access, nil)
 	if err != nil {

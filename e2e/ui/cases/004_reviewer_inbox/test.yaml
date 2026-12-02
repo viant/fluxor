@@ -79,6 +79,14 @@ pipeline:
       directory: ${runDir}/artifacts
     commands:
       - page.goto("${workflowURL}/../test/inbox.html?dropDecisionReply")
+      - expect(page.locator("[data-forge-container-id='inbox-navigation']")).toBeVisible(15000)
+      - page.getByRole("button","Runs").click()
+      - page.getByLabel("Status").selectOption("waiting")
+      - page.getByRole("button","workflow://example/document-review").click()
+      - expect(page.locator("section[aria-label='Run details']")).toContainText("Current step · release-review · Visit 1 · waiting")
+      - page.getByRole("button","Visit details").click()
+      - expect(page.locator("section[aria-label='Visit history']")).toContainText("Visit 1")
+      - page.getByRole("button","Assignments").click()
       - page.getByRole("button","release-review").click()
       - expect(page.locator("ul[aria-label='Files to review']")).toContainText("doc://fixture/brief")
       - expect(page.locator("ul[aria-label='Files to review']")).toContainText("revision 7")
@@ -164,6 +172,20 @@ pipeline:
       FROM workflow_run r WHERE r.scope_id=X'${scopeHex}' AND HEX(r.run_id)=HEX('${runID}')
     expect:
       - {status: completed, state: approved-from-builder, fingerprint: '$publishedHash', decisions: 1, outstanding: 0}
+  browseCompletedRun:
+    action: webdriver:run
+    sessionID: localhost:${browserPort}
+    autoStart: false
+    browser: chrome
+    commands:
+      - page.getByRole("button","Runs").click()
+      - page.getByLabel("Status").selectOption("completed")
+      - page.getByRole("button","workflow://example/document-review").click()
+      - expect(page.locator("section[aria-label='Run details']")).toContainText("approved-from-builder")
+      - expect(page.getByRole("button","Visit details")).toHaveCount(0)
+      - page.getByRole("button","Back to runs").click()
+      - page.getByLabel("Status").selectOption("waiting")
+      - expect(page.getByText("No waiting runs.")).toBeVisible()
   defer:
     host:
       action: process:stop

@@ -109,7 +109,7 @@ func New(ctx context.Context, svc *workflow.Service, resolve ResolvePrincipal) (
 		}); err != nil {
 			return err
 		}
-		return protocol.RegisterTool[*GetRequest, *workflow.Summary](h.Registry, "workflow_get_run", "Read a workflow run in the caller’s authorized workspace.", func(ctx context.Context, in *GetRequest) (*schema.CallToolResult, *jsonrpc.Error) {
+		return protocol.RegisterTool[*GetRequest, *workflow.Summary](h.Registry, "workflow_get_run", "Read a workflow run and its currently authorized active visit. Use the visit ID with workflow_get_step_run.", func(ctx context.Context, in *GetRequest) (*schema.CallToolResult, *jsonrpc.Error) {
 			p, err := resolve(ctx)
 			if err != nil {
 				return nil, jsonrpc.NewError(-32001, "authentication required", nil)

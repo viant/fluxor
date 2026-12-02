@@ -30,6 +30,27 @@ pipeline:
     request: '@enter_visit'
     failOnAssertion: true
     params: {directory: '$runDir', runID: '$runID', expectedStep: prepare, expectedVisit: 1}
+  current:
+    action: run
+    request: '@call_tool'
+    sharedState: true
+    failOnAssertion: true
+    params:
+      url: $workflowURL
+      token: fixture-account-b
+      method: workflow_get_run
+      args: {id: '$runID'}
+      expected: {result: {structuredContent: {status: waiting, currentVisit: {step: prepare, visit: 1, status: waiting}}}}
+  inspectVisit:
+    action: run
+    request: '@call_tool'
+    failOnAssertion: true
+    params:
+      url: $workflowURL
+      token: fixture-account-b
+      method: workflow_get_step_run
+      args: {runId: '$runID', visitId: '$toolReply.result.structuredContent.currentVisit.visitId'}
+      expected: {result: {structuredContent: {step: prepare, visit: 1, status: waiting, runId: '$runID'}}}
   effect:
     action: dsunit:query
     datastore: fluxor
