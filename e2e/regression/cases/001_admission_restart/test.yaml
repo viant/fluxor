@@ -11,6 +11,17 @@ pipeline:
       runDir: $runDir
       definition: $definition
       revision: '1'
+  concurrentStarts:
+    action: exec:run
+    directory: ${project}/e2e/regression/cases/001_admission_restart
+    strictCompletion: true
+    checkError: true
+    commands:
+      - python3 starts.py "$workflowURL" admission-1
+    extract:
+      - {key: id, regExpr: 'admittedRunID=([0-9a-f]{64})', required: true}
+    post:
+      concurrentRunID: $Data.id
   admit:
     action: http/runner:send
     requests:
@@ -38,7 +49,7 @@ pipeline:
           JSONBody:
             jsonrpc: '2.0'
             id: admit
-            result: {structuredContent: {revision: '1', status: running, version: 1}}
+            result: {structuredContent: {id: '$concurrentRunID', revision: '1', status: running, version: 1}}
   admitted:
     action: nop
     init:
@@ -125,7 +136,10 @@ pipeline:
     datastore: fluxor
     SQL: |
       SELECT r.definition_uri AS uri, CAST(r.definition_revision AS CHAR) AS revision,
-             LOWER(HEX(r.definition_hash)) AS fingerprint, r.status, r.state_version AS version
+             LOWER(HEX(r.definition_hash)) AS fingerprint, r.status, r.state_version AS version,
+             (SELECT COUNT(*) FROM workflow_step_run v WHERE v.scope_id=r.scope_id AND v.run_id=r.run_id) AS visits,
+             (SELECT COUNT(*) FROM workflow_dispatch d WHERE d.scope_id=r.scope_id AND d.run_id=r.run_id) AS dispatches,
+             (SELECT COUNT(*) FROM workflow_event e WHERE e.scope_id=r.scope_id AND e.run_id=r.run_id) AS events
       FROM workflow_run r JOIN workflow_scope s ON s.scope_id=r.scope_id
       WHERE HEX(s.account_id)=HEX('account-a') AND HEX(r.run_id)=HEX('${runID}')
     expect:
@@ -134,6 +148,9 @@ pipeline:
         fingerprint: $admittedRun.fingerprint
         status: $admittedRun.status
         version: $admittedRun.version
+        visits: 1
+        dispatches: 1
+        events: 1
   foreignAccount:
     action: http/runner:send
     requests:
