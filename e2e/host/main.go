@@ -66,7 +66,14 @@ func (h host) AdmitAttachment(ctx context.Context, p workflow.Principal, _ *work
 	}
 	switch in.Target {
 	case "doc://fixture/brief":
-		return &workflow.AdmittedAttachment{Kind: "document", Target: in.Target, Revision: "7", Owner: p.Subject, PolicyRef: "review-team", Fingerprint: sha256.Sum256([]byte("brief revision 7"))}, nil
+		revision := in.Revision
+		if revision == "" {
+			revision = "7"
+		}
+		if revision != "7" && revision != "8" {
+			return nil, workflow.ErrAttachment
+		}
+		return &workflow.AdmittedAttachment{Kind: "document", Target: in.Target, Revision: revision, Owner: p.Subject, PolicyRef: "review-team", Fingerprint: sha256.Sum256([]byte("brief revision " + revision))}, nil
 	case "https://example.test/source":
 		return &workflow.AdmittedAttachment{Kind: "link", Target: in.Target, Owner: p.Subject, PolicyRef: "review-team"}, nil
 	case "file://fixture/review.pdf", "file://fixture/review.xlsx", "file://fixture/review.png":

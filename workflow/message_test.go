@@ -130,13 +130,17 @@ func (h *fileMessageHost) EnsureMessage(ctx context.Context, m MessageDelivery) 
 
 func TestMessageUsesLatestReviewOutputs(t *testing.T) {
 	const document = `{"schemaVersion":1,"start":"review","tasks":{"ask":{"kind":"human","outcomes":["again","send"]},"notice":{"kind":"message","outcomes":["sent"]},"finish":{"kind":"terminal"}},"steps":{"review":{"task":"ask","maxVisits":2,"performer":{"kind":"user","ref":"author"},"transitions":{"again":{"to":"review"},"send":{"to":"notify"}}},"notify":{"task":"notice","message":{"recipient":"reader","body":"Final review","attachments":[{"step":"review","port":"draft"}]},"transitions":{"sent":{"to":"done"}}},"done":{"task":"finish"}}}`
+	second := []AttachmentInput{{Port: "draft", Target: "file://second", Visibility: "public"}}
 	for _, tc := range []struct {
-		name   string
-		second []AttachmentInput
-		want   string
+		name                   string
+		second                 []AttachmentInput
+		want                   string
+		changeRevision, legacy bool
 	}{
-		{"replaced draft", []AttachmentInput{{Port: "draft", Target: "file://second", Visibility: "public"}}, "file://second"},
-		{"second review omitted draft", nil, ""},
+		{name: "replaced draft", second: second, want: "file://second"},
+		{name: "second review omitted draft"},
+		{name: "changed revision under queued binding", second: second, want: "file://second", changeRevision: true},
+		{name: "existing message with ID-only bindings", second: second, want: "file://second", legacy: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := context.Background()
@@ -177,6 +181,21 @@ func TestMessageUsesLatestReviewOutputs(t *testing.T) {
 				require.NoError(t, err)
 				assert.EqualValues(t, []any{"failed", false, 0}, []any{state.Status, more, host.sends})
 				return
+			}
+			if tc.legacy {
+				_, err = db.Exec("UPDATE workflow_dispatch SET request_bytes=CAST(json_remove(request_bytes, '$.files[0].identity') AS BLOB) WHERE dispatch_kind='message'")
+				require.NoError(t, err)
+			}
+			if tc.changeRevision {
+				_, err = db.Exec("UPDATE workflow_value SET target_revision=? WHERE target_ref=?", []byte("2"), tc.want)
+				require.NoError(t, err)
+				_, err = svc.WorkNext(ctx, time.Minute)
+				require.ErrorIs(t, err, ErrAttachment)
+				assert.EqualValues(t, 0, host.sends)
+				_, err = db.Exec("UPDATE workflow_value SET target_revision=? WHERE target_ref=?", []byte("1"), tc.want)
+				require.NoError(t, err)
+				_, err = db.Exec("UPDATE workflow_dispatch SET lease_until=CURRENT_TIMESTAMP WHERE dispatch_kind='message'")
+				require.NoError(t, err)
 			}
 			_, err = svc.WorkNext(ctx, time.Minute)
 			require.NoError(t, err)

@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1, "start": "draft",
+  "tasks": {
+    "edit": {"kind": "human", "outcomes": ["submit"]},
+    "review": {"kind": "human", "outcomes": ["revise", "approve"]},
+    "notify": {"kind": "message", "outcomes": ["sent"]},
+    "end": {"kind": "terminal"}
+  },
+  "steps": {
+    "draft": {
+      "task": "edit", "maxVisits": 2, "performer": {"kind": "user", "ref": "reviewer"},
+      "reviewAttachments": [{"port": "source"}],
+      "transitions": {"submit": {"to": "review"}}
+    },
+    "review": {
+      "task": "review", "maxVisits": 2, "performer": {"kind": "role", "ref": "reviewers"},
+      "reviewAttachments": [{"step": "draft", "port": "draft"}, {"port": "evidence"}],
+      "transitions": {"revise": {"to": "draft"}, "approve": {"to": "notify", "businessState": "approved"}}
+    },
+    "notify": {
+      "task": "notify",
+      "message": {"recipient": "observer", "body": "Approved brief", "attachments": [{"step": "draft", "port": "draft"}, {"port": "link"}]},
+      "transitions": {"sent": {"to": "done", "businessState": "delivered"}}
+    },
+    "done": {"task": "end"}
+  }
+}

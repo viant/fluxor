@@ -1,6 +1,7 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import WorkflowReview, {WorkflowReferences} from './WorkflowReview.jsx';
 
+import DecisionAttachments from './DecisionAttachments.jsx';
 import FluxorWindow from './FluxorWindow.jsx';
 import metadata from './workflow-inbox-window.json';
 
@@ -138,6 +139,8 @@ function AssignmentForm({taskID, callTool, openReference, onDecision}) {
   const [revision, reload] = useState(0);
   const [showHistory, setShowHistory] = useState(false);
   const [note, setNote] = useState('');
+  const [files, setFiles] = useState([]);
+  const form = useRef(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [retry, setRetry] = useState(null);
@@ -174,7 +177,10 @@ function AssignmentForm({taskID, callTool, openReference, onDecision}) {
           setRetry(null);
           setTask(null);
           setNote('');
+          setFiles([]);
           reload(value => value + 1);
+        } else if (err.code === -32602) {
+          setRetry(null);
         } else {
           setRetry(request);
         }
@@ -184,17 +190,26 @@ function AssignmentForm({taskID, callTool, openReference, onDecision}) {
       if (mounted.current) setBusy(false);
     }
   }
+  function choose(outcome) {
+    if (!form.current.reportValidity()) return;
+    const request = {taskId: task.id, key: crypto.randomUUID(), expectedStepVersion: task.stepVersion, reviewHash: task.reviewHash, outcome, note};
+    if (files.length) {
+      request.attachments = files.map(({port, kind, target, revision, visibility}) =>
+        ({port, kind, target, visibility, ...(revision && {revision})}));
+    }
+    send(request);
+  }
   return <>
     {error && <p role="alert">{error}</p>}
     {!task && !error && <p role="status">Loading assignment…</p>}
-    {task && <WorkflowReview task={task} legend={task.step} disabled={busy || !!retry} openReference={openReference}
-      onChoose={outcome => send({taskId: task.id, key: crypto.randomUUID(), expectedStepVersion: task.stepVersion,
-        reviewHash: task.reviewHash, outcome, note})}>
+    {task && <form ref={form} onSubmit={e => e.preventDefault()}><WorkflowReview task={task} legend={task.step} disabled={busy || !!retry} openReference={openReference}
+      onChoose={choose}>
       <p>Status · {task.status}</p>
       {task.expiresAt && <p>Review deadline · <time dateTime={task.expiresAt}>{new Date(task.expiresAt).toLocaleString()}</time></p>}
       {task.outcome && <p>Decision · {task.outcome}</p>}
       {task.outcomes?.length > 0 && <label>Decision note <textarea value={note} onChange={event => setNote(event.target.value)}/></label>}
-    </WorkflowReview>}
+      {task.outcomes?.length > 0 && <DecisionAttachments rows={files} onChange={setFiles}/>}
+    </WorkflowReview></form>}
     {task?.status === 'completed' && <button type="button" aria-expanded={showHistory}
       onClick={() => setShowHistory(value => !value)}>Visit history</button>}
     {showHistory && <VisitHistory runID={task.runId} visitID={task.visitId} callTool={callTool} openReference={openReference}/>}

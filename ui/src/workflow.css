@@ -35,3 +35,7 @@
   .fluxor-scroll { min-height: 15rem; }
   .fluxor-inspector { border-inline-start: 0; border-top: 1px solid color-mix(in srgb, currentColor 18%, transparent); }
 }
+
+.fluxor-decision-files fieldset { display: flex; align-items: end; flex-wrap: wrap; gap: .5rem; }
+.fluxor-decision-files label { display: grid; gap: .25rem; min-width: 0; }
+.fluxor-decision-files input { max-width: 100%; box-sizing: border-box; }

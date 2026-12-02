@@ -1,0 +1,233 @@
+init:
+  runDir: $params.runDir
+  project: $params.project
+  definition: ${project}/e2e/regression/cases/024_document_rework/definition.json
+pipeline:
+  host:
+    action: run
+    request: '@../../common/serve'
+    sharedState: true
+    params: {runDir: '$runDir', definition: '$definition', revision: document-rework}
+  start:
+    action: run
+    request: '@../../common/call_tool'
+    sharedState: true
+    failOnAssertion: true
+    params:
+      url: $workflowURL
+      token: fixture-files-human
+      method: workflow_start
+      args:
+        uri: workflow://example/document-review
+        key: document-rework
+        attachments:
+          - {port: source, kind: document, target: 'doc://fixture/brief', revision: '7', visibility: private}
+          - {port: evidence, kind: attachment, target: 'file://fixture/review.pdf', revision: '1', visibility: private}
+          - {port: link, kind: link, target: 'https://example.test/source', visibility: public}
+      expected: {result: {structuredContent: {status: running}}}
+  admitted:
+    action: nop
+    init:
+      runID: $toolReply.result.structuredContent.id
+  openDraft:
+    action: run
+    request: '@../../common/enter_visit'
+    failOnAssertion: true
+    params: {directory: '$runDir', runID: '$runID', expectedStep: draft, expectedVisit: 1}
+  originalSource:
+    action: run
+    request: '@assignment'
+    sharedState: true
+    failOnAssertion: true
+    params:
+      runID: $runID
+      url: $workflowURL
+      step: draft
+      visit: 1
+      detail: {status: active, step: draft, '@length@references': 1, references: [{kind: document, port: source, revision: '7'}]}
+  submitOriginal:
+    action: run
+    request: '@../../common/call_tool'
+    failOnAssertion: true
+    params:
+      url: $workflowURL
+      token: fixture-files-human
+      method: workflow_respond
+      args: {taskId: '$toolReply.result.structuredContent.id', expectedStepVersion: 2, reviewHash: '$toolReply.result.structuredContent.reviewHash', key: submitOriginal, outcome: submit, attachments: [{port: draft, kind: document, target: 'doc://fixture/brief', revision: '7', visibility: private}]}
+      expected: {result: {structuredContent: {outcome: 'submit', runId: '$runID'}}}
+  openReview:
+    action: run
+    request: '@../../common/enter_visit'
+    failOnAssertion: true
+    params: {directory: '$runDir', runID: '$runID', expectedStep: review, expectedVisit: 1}
+  restart:
+    action: run
+    request: '@../../common/serve'
+    sharedState: true
+    params: {runDir: '$runDir', definition: '$definition', revision: document-rework-restart}
+  originalReview:
+    action: run
+    request: '@assignment'
+    sharedState: true
+    failOnAssertion: true
+    params:
+      runID: $runID
+      url: $workflowURL
+      step: review
+      visit: 1
+      detail: {status: active, step: review, '@length@references': 2, references: [{kind: document, port: draft, revision: '7'}, {kind: attachment, port: evidence, revision: '1'}]}
+  rememberOriginal:
+    action: nop
+    init:
+      originalHash: $toolReply.result.structuredContent.reviewHash
+  requestChanges:
+    action: run
+    request: '@../../common/call_tool'
+    failOnAssertion: true
+    params:
+      url: $workflowURL
+      token: fixture-files-human
+      method: workflow_respond
+      args: {taskId: '$toolReply.result.structuredContent.id', expectedStepVersion: 2, reviewHash: '$toolReply.result.structuredContent.reviewHash', key: requestChanges, outcome: revise, note: Correct the release date}
+      expected: {result: {structuredContent: {outcome: 'revise', runId: '$runID'}}}
+  amend:
+    action: run
+    request: '@../../common/enter_visit'
+    failOnAssertion: true
+    params: {directory: '$runDir', runID: '$runID', expectedStep: draft, expectedVisit: 2}
+  amendSource:
+    action: run
+    request: '@assignment'
+    sharedState: true
+    failOnAssertion: true
+    params:
+      runID: $runID
+      url: $workflowURL
+      step: draft
+      visit: 2
+      detail: {status: active, step: draft, '@length@references': 1, references: [{kind: document, port: source, revision: '7'}]}
+  submitAmendment:
+    action: run
+    request: '@../../common/call_tool'
+    failOnAssertion: true
+    params:
+      url: $workflowURL
+      token: fixture-files-human
+      method: workflow_respond
+      args: {taskId: '$toolReply.result.structuredContent.id', expectedStepVersion: 2, reviewHash: '$toolReply.result.structuredContent.reviewHash', key: submitAmendment, outcome: submit, attachments: [{port: draft, kind: document, target: 'doc://fixture/brief', revision: '8', visibility: public}]}
+      expected: {result: {structuredContent: {outcome: 'submit', runId: '$runID'}}}
+  reopenReview:
+    action: run
+    request: '@../../common/enter_visit'
+    failOnAssertion: true
+    params: {directory: '$runDir', runID: '$runID', expectedStep: review, expectedVisit: 2}
+  revisedReview:
+    action: run
+    request: '@assignment'
+    sharedState: true
+    failOnAssertion: true
+    params:
+      runID: $runID
+      url: $workflowURL
+      step: review
+      visit: 2
+      detail: {status: active, step: review, '@length@references': 2, references: [{kind: document, port: draft, revision: '8'}, {kind: attachment, port: evidence, revision: '1'}]}
+  rejectStaleHash:
+    action: run
+    request: '@../../common/call_tool'
+    failOnAssertion: true
+    params:
+      url: $workflowURL
+      token: fixture-files-human
+      method: workflow_respond
+      args: {taskId: '$toolReply.result.structuredContent.id', expectedStepVersion: 2, reviewHash: '$originalHash', key: rejectStaleHash, outcome: approve}
+      expected: {error: {code: -32009}}
+  approveAmendment:
+    action: run
+    request: '@../../common/call_tool'
+    failOnAssertion: true
+    params:
+      url: $workflowURL
+      token: fixture-files-human
+      method: workflow_respond
+      args: {taskId: '$toolReply.result.structuredContent.id', expectedStepVersion: 2, reviewHash: '$toolReply.result.structuredContent.reviewHash', key: approveAmendment, outcome: approve}
+      expected: {result: {structuredContent: {outcome: 'approve', runId: '$runID'}}}
+  pastDecision:
+    action: run
+    request: '@assignment'
+    sharedState: true
+    failOnAssertion: true
+    params:
+      runID: $runID
+      url: $workflowURL
+      step: review
+      visit: 1
+      detail: {status: completed, step: review, outcome: revise, '@length@references': 2, references: [{kind: document, port: draft, revision: '7'}, {kind: attachment, port: evidence, revision: '1'}]}
+  finalDecision:
+    action: run
+    request: '@assignment'
+    sharedState: true
+    failOnAssertion: true
+    params:
+      runID: $runID
+      url: $workflowURL
+      step: review
+      visit: 2
+      detail: {status: completed, step: review, outcome: approve, '@length@references': 2, references: [{kind: document, port: draft, revision: '8'}, {kind: attachment, port: evidence, revision: '1'}]}
+  queueNotice:
+    action: run
+    request: '@../../common/enter_visit'
+    failOnAssertion: true
+    params: {directory: '$runDir', runID: '$runID', expectedStep: notify, expectedVisit: 1}
+  dispatch:
+    action: dsunit:query
+    datastore: fluxor
+    SQL: SELECT HEX(scope_id) AS scopeHex, HEX(dispatch_id) AS effectHex,status FROM workflow_dispatch WHERE HEX(run_id)=HEX('${runID}') AND dispatch_kind='message'
+    expect: [{status: ready}]
+    post:
+      scopeHex: ${Records[0].scopeHex}
+      effectHex: ${Records[0].effectHex}
+  loseReply:
+    action: run
+    request: '@../../common/lose_notice_receipt'
+    sharedState: true
+  reconcile:
+    action: exec:run
+    strictCompletion: true
+    checkError: true
+    commands:
+      - sleep 2
+      - 'test "$("${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${effectHex}" -enter)" = true'
+      - python3 "${project}/e2e/regression/cases/024_document_rework/verify_delivery.py" "${runDir}/mailbox.db" "${effectHex}"
+  finish:
+    action: run
+    request: '@../../common/enter_visit'
+    failOnAssertion: true
+    params: {directory: '$runDir', runID: '$runID', expectedStep: done, expectedVisit: 1}
+  finalState:
+    action: dsunit:query
+    datastore: fluxor
+    SQL: |
+      SELECT r.status, CAST(r.business_state AS CHAR) AS business, d.claim_version AS claims,
+             (SELECT COUNT(*) FROM workflow_task t JOIN workflow_decision h ON h.scope_id=t.scope_id AND h.task_id=t.task_id
+              WHERE t.scope_id=r.scope_id AND t.run_id=r.run_id) AS decisions
+      FROM workflow_run r JOIN workflow_dispatch d ON d.scope_id=r.scope_id AND d.run_id=r.run_id
+      WHERE HEX(r.run_id)=HEX('${runID}') AND d.dispatch_kind='message' AND d.status='delivered' AND d.receipt_ref IS NOT NULL
+    expect: [{status: completed, business: delivered, claims: 2, decisions: 4}]
+  recipientView:
+    action: run
+    request: '@../../common/call_tool'
+    failOnAssertion: true
+    params:
+      url: $workflowURL
+      method: workflow_get_run
+      token: fixture-files-observer
+      args: {id: '$runID'}
+      expected:
+        result:
+          structuredContent:
+            status: completed
+            '@length@references': 2
+            references:
+              - {kind: link, port: link, visibility: public, target: 'https://example.test/source'}
+              - {kind: document, port: draft, visibility: public, revision: '8', target: 'doc://fixture/brief'}

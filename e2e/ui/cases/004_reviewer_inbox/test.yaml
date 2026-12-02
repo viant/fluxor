@@ -91,6 +91,15 @@ pipeline:
       - expect(page.locator("ul[aria-label='Files to review']")).toContainText("doc://fixture/brief")
       - expect(page.locator("ul[aria-label='Files to review']")).toContainText("revision 7")
       - page.getByLabel("Decision note").fill("Verified revision 7")
+      - page.getByRole("button","Attach reference").click()
+      - page.getByLabel("Output port").fill("accepted")
+      - page.getByLabel("Kind").selectOption("document")
+      - page.getByLabel("Target").fill("doc://fixture/brief")
+      - page.getByLabel("Revision").fill("9")
+      - expect(page.getByLabel("Visibility")).toHaveValue("private")
+      - page.getByRole("button","approve").click()
+      - expect(page.getByRole("alert")).toContainText("invalid workflow attachment")
+      - page.getByLabel("Revision").fill("8")
       - page.getByRole("button","approve").click()
       - expect(page.getByRole("alert")).toContainText("Connection interrupted")
       - page.getByRole("button","Retry decision").click()
@@ -100,6 +109,7 @@ pipeline:
       - expect(page.getByText("Decision · approve")).toBeVisible()
       - page.getByRole("button","Visit history").click()
       - expect(page.locator("section[aria-label='Visit history']")).toContainText("Verified revision 7")
+      - expect(page.locator("ul[aria-label='Files recorded with this visit']")).toContainText("revision 8")
   decision:
     action: dsunit:query
     datastore: fluxor
@@ -110,6 +120,15 @@ pipeline:
       WHERE HEX(t.run_id)=HEX('${runID}')
     expect:
       - {outcome: approve, actor: reviewer, status: completed, pinned: 1}
+  recordedDocument:
+    action: dsunit:query
+    datastore: fluxor
+    SQL: |
+      SELECT v.value_kind, v.target_ref, CAST(v.target_revision AS CHAR) AS revision, v.visibility
+      FROM workflow_value v JOIN workflow_value_binding b ON b.scope_id=v.scope_id AND b.run_id=v.run_id AND b.value_id=v.value_id
+      WHERE HEX(v.run_id)=HEX('${runID}') AND b.port_kind='output' AND HEX(b.port_name)=HEX('accepted')
+    expect:
+      - {value_kind: document, target_ref: 'doc://fixture/brief', revision: '8', visibility: private}
   successor:
     action: dsunit:query
     datastore: fluxor

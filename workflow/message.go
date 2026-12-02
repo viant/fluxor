@@ -6,11 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/viant/fluxor/internal/workflow/messagefiles"
 	"reflect"
 
 	"github.com/google/uuid"
 	"github.com/viant/datly/sql/dml"
+	"github.com/viant/fluxor/internal/workflow/messagefiles"
 	"github.com/viant/fluxor/internal/workflow/sendintent"
 )
 
@@ -39,8 +39,8 @@ type MessageFileID struct {
 	ValueID   string `json:"valueId"`
 }
 type messageIntent struct {
-	Message Message         `json:"message"`
-	Files   []MessageFileID `json:"files,omitempty"`
+	Message Message      `json:"message"`
+	Files   []pinnedFile `json:"files,omitempty"`
 }
 
 // Pin selected port slots before entering the wait. Reacquiring a lease uses
@@ -49,17 +49,11 @@ func (d *Database) messageRequest(ctx context.Context, lease *DispatchLease, mes
 	if message.DeliveredOutcome == "" {
 		message.DeliveredOutcome = outcomes[0]
 	}
-	intent := messageIntent{Message: message}
-	for _, port := range message.Attachments {
-		files, err := d.filesAtPort(ctx, lease, port)
-		if err != nil {
-			return nil, err
-		}
-		for _, file := range files {
-			intent.Files = append(intent.Files, MessageFileID{BindingID: string(file.BindingId), ValueID: string(file.ValueId)})
-		}
+	files, err := d.pinFiles(ctx, lease, message.Attachments)
+	if err != nil {
+		return nil, err
 	}
-	return json.Marshal(intent)
+	return json.Marshal(messageIntent{Message: message, Files: files})
 }
 
 func (d *Database) filesAtPort(ctx context.Context, lease *DispatchLease, port OutputPort) ([]*messagefiles.File, error) {
@@ -115,7 +109,10 @@ func (s *Service) deliverMessage(ctx context.Context, lease *DispatchLease) erro
 		return errors.New("workflow message channel unavailable")
 	}
 	sender := visit.principal()
-	delivery := MessageDelivery{Files: intent.Files, Sender: sender, RunID: lease.RunID, VisitID: lease.VisitID, DispatchID: lease.DispatchID, RunPolicy: row.RunPolicy, StepPolicy: *row.PolicyRef, Message: message}
+	delivery := MessageDelivery{Sender: sender, RunID: lease.RunID, VisitID: lease.VisitID, DispatchID: lease.DispatchID, RunPolicy: row.RunPolicy, StepPolicy: *row.PolicyRef, Message: message}
+	for _, file := range intent.Files {
+		delivery.Files = append(delivery.Files, file.MessageFileID)
+	}
 	receipt, err := channel.LookupMessage(ctx, delivery)
 	if err != nil {
 		return fmt.Errorf("reconcile workflow message: %w", err)
@@ -143,13 +140,17 @@ func (s *Service) deliverMessage(ctx context.Context, lease *DispatchLease) erro
 
 // Both the sender and the recipient must currently see every selected binding.
 // Missing access to one file prevents the entire delivery.
-func (s *Service) messageAttachments(ctx context.Context, sender Principal, runID, recipient string, files []MessageFileID) ([]BoundReference, error) {
+func (s *Service) messageAttachments(ctx context.Context, sender Principal, runID, recipient string, files []pinnedFile) ([]BoundReference, error) {
+	selected := make(map[MessageFileID]bool, len(files))
+	for _, file := range files {
+		selected[file.MessageFileID] = true
+	}
 	read := func(p Principal) (map[MessageFileID]BoundReference, error) {
 		row, access, err := s.read(ctx, p, runID)
 		if err != nil {
 			return nil, err
 		}
-		refs, err := s.references(ctx, p, row.ScopeId, row.RunId, "", access, nil)
+		refs, err := s.references(ctx, p, row.ScopeId, row.RunId, "", access, selected)
 		if err != nil {
 			return nil, err
 		}
@@ -169,10 +170,14 @@ func (s *Service) messageAttachments(ctx context.Context, sender Principal, runI
 	}
 	result := make([]BoundReference, 0, len(files))
 	for _, file := range files {
-		a, allowed := from[file]
-		b, visible := to[file]
+		a, allowed := from[file.MessageFileID]
+		b, visible := to[file.MessageFileID]
 		if !allowed || !visible || a != b {
 			return nil, errors.New("workflow message attachment unavailable to sender or recipient")
+		}
+		// Older queued messages stored only the two IDs.
+		if file.Identity != "" && file.Identity != fileIdentity(b.Kind, b.Target, b.Revision, b.Fingerprint) {
+			return nil, fmt.Errorf("%w: message attachment changed after queueing", ErrAttachment)
 		}
 		result = append(result, b)
 	}
