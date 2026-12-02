@@ -57,6 +57,9 @@ func (d *Database) agentValue(ctx context.Context, lease *DispatchLease, source 
 		return nil, err
 	}
 	values := out.(*agentinput.AgentinputOutput).Values
+	if len(values) == 0 && visit == "" {
+		return nil, fmt.Errorf("%w: output %q from step %q", errMissingInput, source.Port, source.Step)
+	}
 	if len(values) != 1 || !json.Valid(values[0].PayloadBytes) {
 		return nil, fmt.Errorf("workflow output %q from step %q unavailable", source.Port, source.Step)
 	}

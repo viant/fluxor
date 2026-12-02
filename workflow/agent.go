@@ -76,7 +76,7 @@ func agentRequest(row *entry.Entry, graph *Definition, step Step) (*AgentRequest
 	for port, name := range step.Inputs {
 		val, ok := cp.Inputs[name]
 		if !ok {
-			return nil, fmt.Errorf("workflow input %q required for AI port %q", name, port)
+			return nil, fmt.Errorf("%w: workflow input %q required for AI port %q", errMissingInput, name, port)
 		}
 		req.Inputs[port] = val
 	}

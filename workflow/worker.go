@@ -22,6 +22,8 @@ import (
 	"github.com/viant/fluxor/internal/workflow/opentask"
 )
 
+var errMissingInput = errors.New("missing workflow input")
+
 var ErrLeaseLost = errors.New("workflow dispatch lease no longer owns this visit")
 
 // WorkDispatch handles one serverless notification. A duplicate notification for
@@ -121,50 +123,44 @@ func (d *Database) Enter(ctx context.Context, lease *DispatchLease) error {
 		return errors.New("incomplete persisted workflow visit")
 	}
 	kind := graph.Tasks[step.Task].Kind
-	runStatus, stepStatus, eventKind := "completed", "completed", "completed"
+	status, event := "waiting", ""
+	var request, reviewBytes []byte
 	switch kind {
 	case "human":
-		runStatus, stepStatus, eventKind = "waiting", "waiting", "task_opened"
+		event = "task_opened"
+		if len(step.ReviewAttachments) > 0 {
+			var files []pinnedFile
+			files, err = d.pinFiles(ctx, lease, step.ReviewAttachments)
+			if err == nil {
+				reviewBytes, err = json.Marshal(files)
+			}
+		}
 	case "ai":
-		runStatus, stepStatus, eventKind = "waiting", "waiting", "agent_queued"
+		event = "agent_queued"
+		request, err = d.agentIntent(ctx, lease, row, graph, step)
 	case "message":
-		runStatus, stepStatus, eventKind = "waiting", "waiting", "message_queued"
+		event = "message_queued"
+		request, err = d.messageRequest(ctx, lease, *step.Message, graph.Tasks[step.Task].Outcomes)
 	case "terminal":
+		status, event = "completed", "completed"
 	default:
 		return fmt.Errorf("workflow %s visit requires a host executor", kind)
 	}
-	var request []byte
-	if kind == "message" {
-		request, err = d.messageRequest(ctx, lease, *step.Message, graph.Tasks[step.Task].Outcomes)
-		if err != nil {
-			return err
-		}
-	}
-	if kind == "ai" {
-		request, err = d.agentIntent(ctx, lease, row, graph, step)
-		if err != nil {
-			return err
-		}
-	}
-	var reviewBytes []byte
-	if len(step.ReviewAttachments) > 0 {
-		files, err := d.pinFiles(ctx, lease, step.ReviewAttachments)
-		if err != nil {
-			return err
-		}
-		reviewBytes, err = json.Marshal(files)
-		if err != nil {
-			return err
-		}
+	// Inputs of this reached visit come from the admitted start or committed
+	// producer visits. A new lease cannot supply an omitted input.
+	if errors.Is(err, errMissingInput) {
+		status, event = "failed", "input_missing"
+	} else if err != nil {
+		return err
 	}
 	return d.write(ctx, func(data *dml.Data) error {
-		if err := d.commitEntry(ctx, data, lease, row, step, runStatus, stepStatus, eventKind, reviewBytes); err != nil {
+		if err := d.commitEntry(ctx, data, lease, row, step, status, event, reviewBytes); err != nil {
 			return err
 		}
-		if kind == "message" {
+		switch event {
+		case "message_queued":
 			return queueEffect(data, lease, "message", request)
-		}
-		if kind == "ai" {
+		case "agent_queued":
 			return queueAgent(data, lease, request)
 		}
 		return nil
@@ -192,7 +188,7 @@ func (d *Database) write(ctx context.Context, apply func(*dml.Data) error) error
 	return err
 }
 
-func (d *Database) commitEntry(ctx context.Context, data *dml.Data, lease *DispatchLease, row *entry.Entry, step Step, runStatus, stepStatus, eventKind string, reviewBytes []byte) error {
+func (d *Database) commitEntry(ctx context.Context, data *dml.Data, lease *DispatchLease, row *entry.Entry, step Step, status, eventKind string, reviewBytes []byte) error {
 	scopeHex, runHex, visitHex := hex.EncodeToString(lease.ScopeID), hex.EncodeToString(row.RunId), hex.EncodeToString(row.VisitId)
 	receipt := uuid.NewString()
 	claim := &deliver.DeliverInput{
@@ -215,11 +211,11 @@ func (d *Database) commitEntry(ctx context.Context, data *dml.Data, lease *Dispa
 	if owned.ReceiptRef == nil || *owned.ReceiptRef != receipt {
 		return ErrLeaseLost
 	}
-	run := &enterrun.EnterrunInput{ScopeHex: scopeHex, RunHex: runHex, RunVersion: row.StateVersion, RunStatus: runStatus}
+	run := &enterrun.EnterrunInput{ScopeHex: scopeHex, RunHex: runHex, RunVersion: row.StateVersion, RunStatus: status}
 	if err = enterrun.NewEnterrunHandlerQueueStatement(data, run, &enterrun.EnterrunOutput{}); err != nil {
 		return err
 	}
-	visit := &enterstep.EnterstepInput{ScopeHex: scopeHex, RunHex: runHex, VisitHex: visitHex, StepVersion: row.StepVersion, StepStatus: stepStatus}
+	visit := &enterstep.EnterstepInput{ScopeHex: scopeHex, RunHex: runHex, VisitHex: visitHex, StepVersion: row.StepVersion, StepStatus: status}
 	if err = enterstep.NewEnterstepHandlerQueueStatement(data, visit, &enterstep.EnterstepOutput{}); err != nil {
 		return err
 	}

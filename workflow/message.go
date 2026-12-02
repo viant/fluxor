@@ -74,7 +74,7 @@ func (d *Database) filesAtPort(ctx context.Context, lease *DispatchLease, port O
 	}
 	files := out.(*messagefiles.MessagefilesOutput).Files
 	if len(files) == 0 {
-		return nil, fmt.Errorf("%w: missing attachment port %s", ErrAttachment, port.Port)
+		return nil, fmt.Errorf("%w: %w: missing attachment port %s", errMissingInput, ErrAttachment, port.Port)
 	}
 	return files, nil
 }

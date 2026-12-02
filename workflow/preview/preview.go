@@ -151,6 +151,10 @@ func Run(ctx context.Context, uri, revision string, document []byte, scenario Sc
 		}
 		step := graph.Steps[node]
 		visit := Visit{Step: node, Kind: graph.Tasks[step.Task].Kind}
+		if result.Run.Status == "failed" {
+			result.Path = append(result.Path, visit)
+			return result, nil
+		}
 		if result.Run.Status == "completed" {
 			if agents != len(scenario.AgentResults) {
 				return nil, fmt.Errorf("preview completed with %d unused agent results", len(scenario.AgentResults)-agents)

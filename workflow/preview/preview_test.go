@@ -171,3 +171,24 @@ func TestAgentConsumesEarlierDocumentRevision(t *testing.T) {
 	require.NotEmpty(t, files[0].VisitID)
 	require.Equal(t, []string{"source", "https://example.test/source", ""}, []string{files[1].Port, files[1].Target, files[1].VisitID})
 }
+
+func TestMissingVisitInput(t *testing.T) {
+	for _, tc := range []struct {
+		name, kind, config string
+	}{
+		{"AI scalar", "ai", `"performer":{"kind":"agent","ref":"agent://reviewer"},"inputs":{"subject":"missing"}`},
+		{"AI file", "ai", `"performer":{"kind":"agent","ref":"agent://reviewer"},"inputAttachments":[{"port":"missing"}]`},
+		{"review file", "human", `"performer":{"kind":"user","ref":"reviewer"},"reviewAttachments":[{"port":"missing"}]`},
+		{"message file", "message", `"message":{"recipient":"reviewer","body":"Submission","attachments":[{"port":"missing"}]}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			doc := []byte(`{"schemaVersion":1,"start":"submit","tasks":{"submit":{"kind":"` + tc.kind + `","outcomes":["done"]},"finish":{"kind":"terminal"}},"steps":{"submit":{"task":"submit",` + tc.config + `,"transitions":{"done":{"to":"finish"}}},"finish":{"task":"finish"}}}`)
+			result, err := Run(t.Context(), "workflow://missing-input", "1", doc, Scenario{})
+			require.NoError(t, err)
+			require.EqualValues(t, "failed", result.Run.Status)
+			require.EqualValues(t, []Visit{{Step: "submit", Kind: tc.kind}}, result.Path)
+			require.Nil(t, result.Pending)
+			require.Nil(t, result.PendingAgent)
+		})
+	}
+}

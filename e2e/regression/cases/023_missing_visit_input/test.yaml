@@ -1,0 +1,89 @@
+init:
+  runDir: $params.runDir
+  project: $params.project
+pipeline:
+  host:
+    action: run
+    request: '@../../common/serve'
+    sharedState: true
+    params:
+      runDir: $runDir
+      definition: ${project}/e2e/regression/cases/023_missing_visit_input/definition.json
+      revision: missing-evidence
+  start:
+    action: run
+    request: '@../../common/call_tool'
+    sharedState: true
+    failOnAssertion: true
+    params:
+      url: $workflowURL
+      token: fixture-account-b
+      method: workflow_start
+      args: {uri: 'workflow://example/document-review', key: missing-visit-input}
+      expected: {result: {structuredContent: {status: running}}}
+  admitted:
+    action: nop
+    init:
+      runID: $toolReply.result.structuredContent.id
+  openSubmission:
+    action: run
+    request: '@../../common/enter_visit'
+    failOnAssertion: true
+    params: {directory: '$runDir', runID: '$runID', expectedStep: submit, expectedVisit: 1}
+  assignment:
+    action: dsunit:query
+    datastore: fluxor
+    SQL: SELECT CAST(task_id AS CHAR) AS id,status FROM workflow_task WHERE HEX(run_id)=HEX('${runID}') AND status='pending'
+    expect: [{status: pending}]
+    post:
+      taskID: ${Records[0].id}
+  details:
+    action: run
+    request: '@../../common/call_tool'
+    sharedState: true
+    failOnAssertion: true
+    params:
+      url: $workflowURL
+      token: fixture-account-b-human
+      method: workflow_get_assignment
+      args: {id: '$taskID'}
+      expected: {result: {structuredContent: {step: submit, status: active, runId: '$runID'}}}
+  respond:
+    action: run
+    request: '@../../common/call_tool'
+    failOnAssertion: true
+    params:
+      url: $workflowURL
+      token: fixture-account-b-human
+      method: workflow_respond
+      args: {taskId: '$taskID', key: omit-evidence, expectedStepVersion: '$toolReply.result.structuredContent.stepVersion', reviewHash: '$toolReply.result.structuredContent.reviewHash', outcome: review}
+      expected: {result: {structuredContent: {outcome: review}}}
+  finish:
+    action: run
+    request: '@../../common/enter_visit'
+    failOnAssertion: true
+    params: {directory: '$runDir', runID: '$runID', expectedStep: inspect, expectedVisit: 1}
+  run:
+    action: run
+    request: '@../../common/call_tool'
+    failOnAssertion: true
+    params:
+      url: $workflowURL
+      token: fixture-account-b
+      method: workflow_get_run
+      args: {id: '$runID'}
+      expected: {result: {structuredContent: {status: failed, id: '$runID'}}}
+  failedVisit:
+    action: dsunit:query
+    datastore: fluxor
+    SQL: |
+      SELECT r.status AS runStatus, s.status AS visitStatus, d.status AS dispatch, e.event_kind AS reason,
+             CASE WHEN r.ended_at IS NOT NULL AND s.ended_at IS NOT NULL THEN 1 ELSE 0 END AS bothEnded,
+             (SELECT COUNT(*) FROM workflow_attempt a WHERE a.scope_id=s.scope_id AND a.run_id=s.run_id) AS attempts,
+             (SELECT COUNT(*) FROM workflow_dispatch w WHERE w.scope_id=s.scope_id AND w.run_id=s.run_id AND w.status<>'delivered') AS outstanding,
+             (SELECT COUNT(*) FROM workflow_event v WHERE v.scope_id=s.scope_id AND v.visit_id=s.visit_id AND v.event_kind='input_missing') AS failures
+      FROM workflow_run r JOIN workflow_step_run s ON s.scope_id=r.scope_id AND s.run_id=r.run_id
+      JOIN workflow_dispatch d ON d.scope_id=s.scope_id AND d.run_id=s.run_id AND d.visit_id=s.visit_id
+      JOIN workflow_event e ON e.scope_id=s.scope_id AND e.run_id=s.run_id AND e.visit_id=s.visit_id AND e.event_kind='input_missing'
+      WHERE HEX(r.run_id)=HEX('${runID}') AND HEX(s.node_id)=HEX('inspect')
+    expect: [{runStatus: failed, visitStatus: failed, dispatch: delivered, reason: input_missing, bothEnded: 1, attempts: 0, outstanding: 0, failures: 1}]

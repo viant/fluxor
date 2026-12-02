@@ -144,7 +144,7 @@ func TestMessageUsesLatestReviewOutputs(t *testing.T) {
 			svc, err := NewService(store, host)
 			require.NoError(t, err)
 			p := Principal{Subject: "author", Scope: Scope{"issuer", "tenant", "account", "workspace"}}
-			_, err = svc.Start(ctx, p, StartRequest{URI: "workflow://review", Key: "start"})
+			run, err := svc.Start(ctx, p, StartRequest{URI: "workflow://review", Key: "start"})
 			require.NoError(t, err)
 			for i, outcome := range []string{"again", "send"} {
 				_, err = svc.WorkNext(ctx, time.Minute)
@@ -161,12 +161,15 @@ func TestMessageUsesLatestReviewOutputs(t *testing.T) {
 				require.NoError(t, err)
 			}
 			_, err = svc.WorkNext(ctx, time.Minute)
+			require.NoError(t, err)
 			if tc.want == "" {
-				require.ErrorIs(t, err, ErrAttachment)
-				assert.EqualValues(t, 0, host.sends)
+				state, err := svc.Get(ctx, p, run.ID)
+				require.NoError(t, err)
+				more, err := svc.WorkNext(ctx, time.Minute)
+				require.NoError(t, err)
+				assert.EqualValues(t, []any{"failed", false, 0}, []any{state.Status, more, host.sends})
 				return
 			}
-			require.NoError(t, err)
 			_, err = svc.WorkNext(ctx, time.Minute)
 			require.NoError(t, err)
 			require.Len(t, host.received, 1)

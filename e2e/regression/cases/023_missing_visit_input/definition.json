@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1, "start": "submit",
+  "tasks": {
+    "submission": {"kind": "human", "outcomes": ["review", "skip"]},
+    "inspection": {"kind": "ai", "outcomes": ["ready"]},
+    "finish": {"kind": "terminal"}
+  },
+  "steps": {
+    "submit": {"task": "submission", "performer": {"kind": "user", "ref": "reviewer"},
+      "transitions": {"review": {"to": "inspect"}, "skip": {"to": "done"}}},
+    "inspect": {"task": "inspection", "performer": {"kind": "agent", "ref": "agent://fixture/reviewer"},
+      "inputAttachments": [{"step": "submit", "port": "evidence"}],
+      "transitions": {"ready": {"to": "done"}}},
+    "done": {"task": "finish"}
+  }
+}

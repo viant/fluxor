@@ -16,7 +16,7 @@ func NewEnterstepHandlerQueueStatement(data any, input *EnterstepInput, output *
 	if !ok {
 		return fmt.Errorf("native buffered statement capability unavailable")
 	}
-	return capability.Execute("UPDATE workflow_step_run SET status=?,step_version=step_version+1,ended_at=CASE WHEN ?='completed' THEN CURRENT_TIMESTAMP ELSE NULL END WHERE scope_id=UNHEX(?) AND run_id=UNHEX(?) AND visit_id=UNHEX(?) AND status='ready' AND step_version=?", input.StepStatus, input.StepStatus, input.ScopeHex, input.RunHex, input.VisitHex, input.StepVersion)
+	return capability.Execute("UPDATE workflow_step_run SET status=?,step_version=step_version+1,ended_at=CASE WHEN ? IN ('completed','failed') THEN CURRENT_TIMESTAMP ELSE NULL END WHERE scope_id=UNHEX(?) AND run_id=UNHEX(?) AND visit_id=UNHEX(?) AND status='ready' AND step_version=?", input.StepStatus, input.StepStatus, input.ScopeHex, input.RunHex, input.VisitHex, input.StepVersion)
 }
 
 type _NewEnterstepHandlerStatement struct{}
