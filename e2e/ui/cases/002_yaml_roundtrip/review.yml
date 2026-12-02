@@ -2,13 +2,22 @@ schemaVersion: 1
 start: approve
 tasks:
   review: {kind: human, outcomes: [approved]}
+  notice: {kind: message, outcomes: [sent, deferred]}
   done: {kind: terminal}
 steps:
   approve:
     task: review
     performer: {kind: role, ref: qa}
     transitions:
-      approved: {to: finish, businessState: reviewed}
+      approved: {to: notify-owner, businessState: reviewed}
+  notify-owner:
+    task: notice
+    message: {recipient: owner, body: Review finished, deliveredOutcome: deferred}
+    transitions: {sent: {to: notify-team}, deferred: {to: finish}}
+  notify-team:
+    task: notice
+    message: {recipient: reviewer, body: Owner notified, deliveredOutcome: sent}
+    transitions: {sent: {to: finish}, deferred: {to: finish}}
   finish: {task: done}
 layout:
   steps:

@@ -50,11 +50,18 @@ export default function WorkflowBuilder({definition: doc, onChange, readOnly = f
   function removeOutcome(label) {
     const nextSteps = {...doc.steps};
     for (const [id, placement] of Object.entries(doc.steps)) {
-      if (placement.task !== step.task || (!Object.hasOwn(placement.transitions || {}, label) && placement.failureOutcome !== label)) continue;
-      const edges = {...placement.transitions};
-      delete edges[label];
-      nextSteps[id] = {...placement, transitions: edges};
-      if (placement.failureOutcome === label) delete nextSteps[id].failureOutcome;
+      if (placement.task !== step.task) continue;
+      const updated = {...placement};
+      if (Object.hasOwn(placement.transitions || {}, label)) {
+        updated.transitions = {...placement.transitions};
+        delete updated.transitions[label];
+      }
+      if (placement.failureOutcome === label) delete updated.failureOutcome;
+      if (placement.message?.deliveredOutcome === label) {
+        updated.message = {...placement.message};
+        delete updated.message.deliveredOutcome;
+      }
+      nextSteps[id] = updated;
     }
     change({...doc, steps: nextSteps, tasks: {...doc.tasks, [step.task]: {...task, outcomes: task.outcomes.filter(o => o !== label)}}});
   }
