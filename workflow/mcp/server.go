@@ -29,6 +29,9 @@ func New(ctx context.Context, svc *workflow.Service, resolve ResolvePrincipal) (
 		return nil, fmt.Errorf("workflow service and principal resolver required")
 	}
 	factory := protocol.WithDefaultHandler(ctx, func(h *protocol.DefaultHandler) error {
+		if err := registerTaskUI(h.Registry, resolve); err != nil {
+			return err
+		}
 		if err := protocol.RegisterTool[*workflow.StartRequest, *workflow.Summary](h.Registry, "workflow_start", "Start a published workflow or read back its original admission.", func(ctx context.Context, in *workflow.StartRequest) (*schema.CallToolResult, *jsonrpc.Error) {
 			p, err := resolve(ctx)
 			if err != nil {

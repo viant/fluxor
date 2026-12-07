@@ -1,0 +1,53 @@
+.fluxor-task {
+  color: var(--app-text, CanvasText);
+  overflow-wrap: anywhere;
+  max-height: 68dvh;
+  overflow: auto;
+  padding: 3px;
+}
+
+.fluxor-task fieldset {
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+
+.fluxor-task form > fieldset > legend { display: none; }
+.fluxor-task label {
+  display: grid;
+  gap: .375rem;
+  min-width: 0;
+  font-weight: 500;
+}
+
+.fluxor-task :is(button, input, select, textarea) {
+  font: inherit;
+  color: inherit;
+  background: var(--app-surface, Canvas);
+  border: 1px solid var(--app-border, currentColor);
+  border-radius: var(--agently-theme-control-radius, .375rem);
+  min-height: 2.25rem;
+  padding: .5rem .75rem;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.fluxor-task textarea { min-height: 5rem; resize: vertical; }
+.fluxor-task button { cursor: pointer; margin: .25rem .5rem .25rem 0; }
+.fluxor-task button:enabled:hover { background: var(--app-surface-soft, ButtonFace); }
+.fluxor-task button:disabled { cursor: default; opacity: .6; }
+.fluxor-task :focus-visible { outline: 2px solid var(--agently-theme-focus, Highlight); outline-offset: 1px; }
+.fluxor-task .fluxor-decision-files {
+  margin: .5rem 0 1rem;
+  padding-bottom: .75rem;
+  border-bottom: 1px solid var(--app-border, currentColor);
+}
+.fluxor-task .fluxor-decision-files fieldset {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr));
+  align-items: end;
+  gap: .75rem;
+  padding: .75rem 0;
+}

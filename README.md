@@ -28,6 +28,8 @@ Use `workflow_list_runs` to page through visible runs in the current workspace. 
 
 For an inbox badge, call `workflow_count_assignments` with an empty argument object. It returns the active task count after checking the caller’s current account, memberships and task policies. The optional `status` filter also supports `completed`, `cancelled` and `expired`.
 
+For an opt-in Agently bell, point the UI build variable `AGENTLY_TASK_PROVIDERS` at the absolute path of [the Fluxor provider](ui/src/taskProviders.jsx). Mount the authenticated workflow MCP server at `/v1/workflow/mcp`. Its private JSON resource `ui://fluxor/assignments/v1` describes how to display active assignments. The installed provider binds that resource to the same review form used by the inbox. The host still authorizes every read and decision.
+
 A client can list its assignments with `workflow_list_assignments` and inspect the pinned outcomes with `workflow_get_assignment`. To submit an outcome, call `workflow_respond` with the task ID, review hash, expected step version and a request key. The host supplies direct human-interaction evidence through `HumanDecisionAuthority`. The decision, output attachments, successor visit and dispatch commit together. Repeat the same request to retrieve its receipt.
 
 On an AI step, **On agent failure** selects a declared outcome for a confirmed executor failure. For example, setting `failureOutcome: needsReview` routes the run to the human review step on that edge. The attempt and AI visit retain their failed status and the attempt records the executor’s error code. The failure produces no outputs. Leave the field empty to end the run on failure. **Simulate agent failure** exercises this path in Studio’s local test.
