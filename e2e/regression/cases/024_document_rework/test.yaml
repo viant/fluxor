@@ -191,14 +191,50 @@ pipeline:
     action: run
     request: '@../../common/lose_notice_receipt'
     sharedState: true
-  reconcile:
+  awaitLeaseExpiry:
+    action: nop
+    sleepTimeMs: 2100
+  reconcileReceipt:
     action: exec:run
     strictCompletion: true
     checkError: true
     commands:
-      - sleep 2
-      - 'test "$("${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${effectHex}" -enter)" = true'
-      - python3 "${project}/e2e/regression/cases/024_document_rework/verify_delivery.py" "${runDir}/mailbox.db" "${effectHex}"
+      - '"${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${effectHex}" -enter'
+    extract:
+      - key: advanced
+        regExpr: ^(true)$
+        required: true
+  verifySingleDelivery:
+    action: dsunit:query
+    datastore: mailbox
+    SQL: |-
+      SELECT recipient,body,sends,json_array_length(attachments) AS files,
+        CASE WHEN json_array_length(files)=2
+          AND NOT EXISTS (SELECT 1 FROM json_each(attachments) a WHERE
+            json_extract(files, '$[' || a.key || '].bindingId') IS NOT json_extract(a.value,'$.bindingId') OR
+            json_extract(files, '$[' || a.key || '].valueId') IS NOT json_extract(a.value,'$.valueId'))
+          THEN 1 ELSE 0 END AS pinned,
+        json_extract(attachments,'$[0].target') AS firstTarget,
+        json_extract(attachments,'$[1].target') AS secondTarget,
+        json_extract(attachments,'$[0].revision') AS revision,
+        json_extract(attachments,'$[0].kind') AS original,
+        json_extract(attachments,'$[1].kind') AS linked,
+        json_extract(attachments,'$[0].fingerprint') AS fingerprint,
+        json_extract(attachments,'$[1].revision') IS NULL AS unversioned
+      FROM message WHERE HEX(dispatch)='${effectHex}'
+    expect:
+      - recipient: observer
+        files: 2
+        sends: 1
+        pinned: 1
+        body: Approved brief
+        firstTarget: doc://fixture/brief
+        secondTarget: https://example.test/source
+        revision: "8"
+        original: document
+        linked: link
+        fingerprint: 8917973200fb550d9cf68e75ee82dbb2bf27da84567bcae952e536580fad3576
+        unversioned: 1
   finish:
     action: run
     request: '@../../common/enter_visit'

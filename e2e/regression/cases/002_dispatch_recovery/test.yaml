@@ -14,12 +14,70 @@ pipeline:
       scopeHex: ${Records[0].scopeHex}
       dispatchHex: ${Records[0].dispatchHex}
   competingWorkers:
-    action: exec:run
-    strictCompletion: true
-    checkError: true
-    timeoutMs: 150000
-    commands:
-      - python3 "${project}/e2e/regression/cases/002_dispatch_recovery/workers.py" "${runDir}" "${scopeHex}" "${dispatchHex}" 1
+    multiAction: true
+    left:
+      action: run
+      async: true
+      request:
+        URL: ${project}/e2e/regression/cases/002_dispatch_recovery/claim.yaml
+        async: false
+        params:
+          dir: $runDir
+          scope: $scopeHex
+          dispatch: $dispatchHex
+          file: ${runDir}/lease-1-1.json
+        failOnAssertion: true
+    right:
+      action: run
+      async: true
+      request:
+        URL: ${project}/e2e/regression/cases/002_dispatch_recovery/claim.yaml
+        async: false
+        params:
+          dir: $runDir
+          scope: $scopeHex
+          dispatch: $dispatchHex
+          file: ${runDir}/lease-1-2.json
+        failOnAssertion: true
+  competingWorkersRetry:
+    action: run
+    request: "@claim"
+    failOnAssertion: true
+    params:
+      dir: $runDir
+      scope: $scopeHex
+      dispatch: $dispatchHex
+      file: ${runDir}/lease-1-3.json
+  competingWorkersResults:
+    action: nop
+    init:
+      left: $Cat('${runDir}/lease-1-1.json')
+      right: $Cat('${runDir}/lease-1-2.json')
+      retry: $Cat('${runDir}/lease-1-3.json')
+  competingWorkersSelect:
+    action: nop
+    init:
+      granted: "$left == 'null' ? $right : $left"
+      denied: "$left == 'null' ? $left : $right"
+  competingWorkersDecode:
+    action: nop
+    init:
+      leaseData: $AsMap($granted)
+  competingWorkersWinner:
+    action: validator:assert
+    actual: $leaseData
+    expect:
+      RunID: hydrated-review
+      DispatchID: review-enter
+      Version: 1
+  competingWorkersLoser:
+    action: validator:assert
+    actual:
+      competing: $denied
+      retry: $retry
+    expect:
+      competing: "null"
+      retry: "null"
   firstLease:
     action: dsunit:query
     datastore: fluxor
@@ -40,12 +98,70 @@ pipeline:
         WHERE scope_id=X'${scopeHex}' AND dispatch_id=X'${dispatchHex}'
           AND status='leased' AND claim_version=1 AND HEX(lease_token)='${firstTokenHex}'
   replacementWorkers:
-    action: exec:run
-    strictCompletion: true
-    checkError: true
-    timeoutMs: 150000
-    commands:
-      - python3 "${project}/e2e/regression/cases/002_dispatch_recovery/workers.py" "${runDir}" "${scopeHex}" "${dispatchHex}" 2
+    multiAction: true
+    left:
+      action: run
+      async: true
+      request:
+        URL: ${project}/e2e/regression/cases/002_dispatch_recovery/claim.yaml
+        async: false
+        params:
+          dir: $runDir
+          scope: $scopeHex
+          dispatch: $dispatchHex
+          file: ${runDir}/lease-2-1.json
+        failOnAssertion: true
+    right:
+      action: run
+      async: true
+      request:
+        URL: ${project}/e2e/regression/cases/002_dispatch_recovery/claim.yaml
+        async: false
+        params:
+          dir: $runDir
+          scope: $scopeHex
+          dispatch: $dispatchHex
+          file: ${runDir}/lease-2-2.json
+        failOnAssertion: true
+  replacementWorkersRetry:
+    action: run
+    request: "@claim"
+    failOnAssertion: true
+    params:
+      dir: $runDir
+      scope: $scopeHex
+      dispatch: $dispatchHex
+      file: ${runDir}/lease-2-3.json
+  replacementWorkersResults:
+    action: nop
+    init:
+      replacementleft: $Cat('${runDir}/lease-2-1.json')
+      replacementright: $Cat('${runDir}/lease-2-2.json')
+      replacementretry: $Cat('${runDir}/lease-2-3.json')
+  replacementWorkersSelect:
+    action: nop
+    init:
+      replacementgranted: "$replacementleft == 'null' ? $replacementright : $replacementleft"
+      replacementdenied: "$replacementleft == 'null' ? $replacementleft : $replacementright"
+  replacementWorkersDecode:
+    action: nop
+    init:
+      replacementleaseData: $AsMap($replacementgranted)
+  replacementWorkersWinner:
+    action: validator:assert
+    actual: $replacementleaseData
+    expect:
+      RunID: hydrated-review
+      DispatchID: review-enter
+      Version: 2
+  replacementWorkersLoser:
+    action: validator:assert
+    actual:
+      competing: $replacementdenied
+      retry: $replacementretry
+    expect:
+      competing: "null"
+      retry: "null"
   after:
     action: dsunit:query
     datastore: fluxor

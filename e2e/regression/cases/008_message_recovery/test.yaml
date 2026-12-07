@@ -26,18 +26,65 @@ pipeline:
     SQL: SELECT status, claim_version, CASE WHEN receipt_ref IS NULL THEN 1 ELSE 0 END AS pending FROM workflow_dispatch WHERE scope_id=X'${scopeHex}' AND dispatch_id=X'${effectHex}'
     expect:
       - {status: leased, claim_version: 1, pending: 1}
-  recover:
+  awaitLeaseExpiry:
+    action: nop
+    sleepTimeMs: 2100
+  redeliver:
     action: exec:run
     strictCompletion: true
     checkError: true
     commands:
-      - sleep 2
-      - 'test "$("${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${effectHex}" -enter)" = true'
-      - 'test "$("${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${effectHex}" -enter)" = false'
-      - >-
-        test "$(sqlite3 "${runDir}/mailbox.db" "SELECT count(*) || '|' || min(recipient) || '|' || min(body) || '|' || sum(sends) FROM message")" = "1|observer|Review accepted|1"
-      - >-
-        python3 "${project}/e2e/regression/cases/008_message_recovery/verify_mailbox.py" "${runDir}/mailbox.db" "${effectHex}"
+      - '"${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${effectHex}" -enter'
+    extract:
+      - key: advanced
+        regExpr: ^(true)$
+        required: true
+  retryDelivery:
+    action: exec:run
+    strictCompletion: true
+    checkError: true
+    commands:
+      - '"${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${effectHex}" -enter'
+    extract:
+      - key: advanced
+        regExpr: ^(false)$
+        required: true
+  verifySingleDelivery:
+    action: dsunit:query
+    datastore: mailbox
+    SQL: SELECT COUNT(*) AS messages, SUM(sends) AS sends FROM message
+    expect:
+      - messages: 1
+        sends: 1
+  verifyDeliveryContents:
+    action: dsunit:query
+    datastore: mailbox
+    SQL: |-
+      SELECT recipient,body,sends,json_array_length(attachments) AS files,
+        CASE WHEN json_array_length(files)=2
+          AND NOT EXISTS (SELECT 1 FROM json_each(attachments) a WHERE
+            json_extract(files, '$[' || a.key || '].bindingId') IS NOT json_extract(a.value,'$.bindingId') OR
+            json_extract(files, '$[' || a.key || '].valueId') IS NOT json_extract(a.value,'$.valueId'))
+          THEN 1 ELSE 0 END AS pinned,
+        json_extract(attachments,'$[0].target') AS firstTarget,
+        json_extract(attachments,'$[1].target') AS secondTarget,
+        json_extract(attachments,'$[0].revision') AS revision,
+        json_extract(attachments,'$[1].revision') AS secondRevision,
+        json_extract(attachments,'$[0].ordinal') AS firstOrdinal,
+        json_extract(attachments,'$[1].ordinal') AS secondOrdinal
+      FROM message WHERE HEX(dispatch)='${effectHex}'
+    expect:
+      - recipient: observer
+        files: 2
+        sends: 1
+        pinned: 1
+        body: Review accepted
+        firstTarget: file://fixture/review.pdf
+        secondTarget: file://fixture/review.xlsx
+        revision: "1"
+        secondRevision: "1"
+        firstOrdinal: 0
+        secondOrdinal: 1
   receipt:
     action: dsunit:query
     datastore: fluxor
@@ -57,7 +104,11 @@ pipeline:
     strictCompletion: true
     checkError: true
     commands:
-      - 'test "$("${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${nextHex}" -enter)" = true'
+      - '"${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${nextHex}" -enter'
+    extract:
+      - key: advanced
+        regExpr: ^(true)$
+        required: true
   completed:
     action: http/runner:send
     requests:

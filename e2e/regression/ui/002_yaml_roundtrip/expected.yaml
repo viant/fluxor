@@ -1,0 +1,49 @@
+schemaVersion: 1
+start: approve
+tasks:
+  review:
+    kind: human
+    outcomes:
+      - approved
+  notice:
+    kind: message
+    outcomes:
+      - sent
+  done:
+    kind: terminal
+steps:
+  approve:
+    task: review
+    performer:
+      kind: role
+      ref: release-reviewers
+    transitions:
+      approved:
+        to: notify-owner
+        businessState: reviewed
+    reviewAttachments:
+      - port: brief
+  notify-owner:
+    task: notice
+    message:
+      recipient: owner
+      body: Review finished
+    transitions:
+      sent:
+        to: notify-team
+  notify-team:
+    task: notice
+    message:
+      recipient: reviewer
+      body: Owner notified
+      deliveredOutcome: sent
+    transitions:
+      sent:
+        to: finish
+  finish:
+    task: done
+layout:
+  steps:
+    approve:
+      x: 32
+      y: 48

@@ -20,11 +20,11 @@ pipeline:
       args: {status: active}
       expected: {result: {structuredContent: {count: 1}}}
   revoke:
-    action: exec:run
-    strictCompletion: true
-    checkError: true
-    commands:
-      - cp "${caseDir}/revoked.json" "${assignmentDir}/assignment-memberships.next" && mv "${assignmentDir}/assignment-memberships.next" "${assignmentDir}/assignment-memberships.json"
+    action: storage:copy
+    source:
+      URL: ${caseDir}/revoked.json
+    dest:
+      URL: ${assignmentDir}/assignment-memberships.json
   afterRemoval:
     action: run
     request: '@denied'

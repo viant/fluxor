@@ -1,10 +1,10 @@
 pipeline:
   lostReceipt:
     action: exec:run
-    strictCompletion: true
-    checkError: true
+    checkError: false
     commands:
-      - >-
-        if "${runDir}/host" -dir "${runDir}" -claim 2s -scope "${scopeHex}" -dispatch "${effectHex}"
-        -enter -lose-message-receipt >"${runDir}/ambiguous.log" 2>&1; then exit 1; fi
-      - rg -q 'simulated lost message receipt' "${runDir}/ambiguous.log"
+      - '"${runDir}/host" -dir "${runDir}" -claim 2s -scope "${scopeHex}" -dispatch "${effectHex}" -enter -lose-message-receipt'
+    extract:
+      - key: expectedError
+        regExpr: (simulated lost message receipt)
+        required: true

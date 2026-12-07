@@ -1,0 +1,44 @@
+pipeline:
+  waitForExport:
+    action: nop
+    repeat: 200
+    sleepTimeMs: 100
+    exit: $HasResource('$params.file')
+  download:
+    action: storage:download
+    source:
+      URL: $params.file
+    destKey: exported
+  convert:
+    action: http/runner:send
+    requests:
+      - URL: ${params.builder}/definition
+        Method: POST
+        Header:
+          Content-Type:
+            - application/yaml
+        Body: $exported
+        expect:
+          Code: 200
+          JSONBody:
+            schemaVersion: 1
+  publish:
+    action: storage:upload
+    init:
+      payload: $convert.Responses[0].Body
+    sourceKey: payload
+    dest:
+      URL: ${params.directory}/authored.json
+    mode: 384
+  fingerprint:
+    action: exec:run
+    strictCompletion: true
+    checkError: true
+    commands:
+      - openssl dgst -sha256 "${params.directory}/authored.json"
+    extract:
+      - key: hash
+        regExpr: ([a-f0-9]{64})$
+        required: true
+    post:
+      publishedHash: $Data.hash

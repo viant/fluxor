@@ -1,11 +1,13 @@
 logging: false
 pipeline:
   secret:
-    action: exec:run
-    strictCompletion: true
-    checkError: true
-    commands:
-      - umask 077 && openssl rand -hex 24 > "${runDir}/mysql.password"
+    action: storage:upload
+    init:
+      mysqlPassword: ${uuid.next}${uuid.next}
+    sourceKey: mysqlPassword
+    dest:
+      URL: ${runDir}/mysql.password
+    mode: 384
   mysql:
     action: exec:run
     strictCompletion: true
@@ -25,14 +27,19 @@ pipeline:
     strictCompletion: true
     checkError: true
     commands:
-      - 'docker port "${mysqlID}" 3306/tcp | cut -d: -f2 > "${runDir}/mysql.port"'
-      - 'cat "${runDir}/mysql.port"'
+      - docker port "${mysqlID}" 3306/tcp
     extract:
       - key: port
-        regExpr: '^([0-9]+)$'
+        regExpr: 127\.0\.0\.1:([0-9]+)
         required: true
     post:
       mysqlPort: $Data.port
+  storePort:
+    action: storage:upload
+    sourceKey: mysqlPort
+    dest:
+      URL: ${runDir}/mysql.port
+    mode: 384
   password:
     action: storage:download
     source:

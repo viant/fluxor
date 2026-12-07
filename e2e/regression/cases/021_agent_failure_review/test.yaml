@@ -42,13 +42,18 @@ pipeline:
     expect: [{status: ready}]
     post:
       effectHex: ${Records[0].id}
+  failTurnCheck:
+    action: dsunit:query
+    datastore: agent
+    SQL: SELECT sends,finished FROM execution WHERE HEX(dispatch)='${effectHex}'
+    expect:
+      - sends: 1
+        finished: 0
   failTurn:
-    action: exec:run
-    strictCompletion: true
-    checkError: true
-    commands:
-      - >-
-        test "$(sqlite3 "${runDir}/agent.db" "UPDATE execution SET finished=-1 WHERE HEX(dispatch)='${effectHex}' AND sends=1; SELECT changes();")" = 1
+    action: dsunit:sql
+    datastore: agent
+    SQL:
+      - UPDATE execution SET finished=-1 WHERE HEX(dispatch)='${effectHex}' AND sends=1
   due:
     action: dsunit:sql
     datastore: fluxor

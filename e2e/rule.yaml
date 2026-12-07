@@ -1,0 +1,86 @@
+init:
+  project: $WorkingDirectory(..)
+  ruleInstance: $uuid.next
+  ruleDir: ${project}/.cache/e2e/${ruleInstance}
+pipeline:
+  allocate:
+    action: storage:create
+    dest: {URL: '$ruleDir'}
+    isDir: true
+    mode: 448
+  register:
+    action: dsunit:register
+    datastore: discovery
+    config:
+      driver: sqlite
+      dsn: ${ruleDir}/schema.db
+  schema:
+    action: dsunit:script
+    datastore: discovery
+    scripts:
+      - URL: ${project}/schema/workflow.sql
+  build:
+    action: exec:run
+    env: {GOWORK: "off"}
+    directory: $project
+    strictCompletion: true
+    checkError: true
+    timeoutMs: 300000
+    commands:
+      - go build -o "${ruleDir}/fluxor-datly" ./cmd/fluxor-datly
+  transcribe:
+    action: exec:run
+    env: {GOWORK: "off"}
+    directory: $project
+    strictCompletion: true
+    checkError: true
+    timeoutMs: 600000
+    commands:
+      # Generate the scope and start entity types before their graph writers.
+      - '"${ruleDir}/fluxor-datly" transcribe get -dir "${project}" -schema -connector workflow -driver sqlite3 -dsn "${ruleDir}/schema.db" github.com/viant/fluxor/dql/workflow/findscope'
+      - '"${ruleDir}/fluxor-datly" transcribe get -dir "${project}" -schema -connector workflow -driver sqlite3 -dsn "${ruleDir}/schema.db" github.com/viant/fluxor/dql/workflow/run'
+      - '"${ruleDir}/fluxor-datly" transcribe get -dir "${project}" -schema -connector workflow -driver sqlite3 -dsn "${ruleDir}/schema.db" github.com/viant/fluxor/dql/workflow/runlist'
+      - '"${ruleDir}/fluxor-datly" transcribe get -dir "${project}" -schema -connector workflow -driver sqlite3 -dsn "${ruleDir}/schema.db" github.com/viant/fluxor/dql/workflow/stephistory'
+      - '"${ruleDir}/fluxor-datly" transcribe get -dir "${project}" -schema -connector workflow -driver sqlite3 -dsn "${ruleDir}/schema.db" github.com/viant/fluxor/dql/workflow/bindings'
+      - '"${ruleDir}/fluxor-datly" transcribe get -dir "${project}" -schema -connector workflow -driver sqlite3 -dsn "${ruleDir}/schema.db" github.com/viant/fluxor/dql/workflow/assignments'
+      - '"${ruleDir}/fluxor-datly" transcribe get -dir "${project}" -schema -connector workflow -driver sqlite3 -dsn "${ruleDir}/schema.db" github.com/viant/fluxor/dql/workflow/scope'
+      - '"${ruleDir}/fluxor-datly" transcribe post -dir "${project}" -schema -connector workflow -driver sqlite3 -dsn "${ruleDir}/schema.db" github.com/viant/fluxor/dql/workflow/scope'
+      - '"${ruleDir}/fluxor-datly" transcribe get -dir "${project}" -schema -connector workflow -driver sqlite3 -dsn "${ruleDir}/schema.db" github.com/viant/fluxor/dql/workflow/start'
+      - '"${ruleDir}/fluxor-datly" transcribe post -dir "${project}" -schema -connector workflow -driver sqlite3 -dsn "${ruleDir}/schema.db" github.com/viant/fluxor/dql/workflow/start'
+      - '"${ruleDir}/fluxor-datly" transcribe get -dir "${project}" -schema -connector workflow -driver sqlite3 -dsn "${ruleDir}/schema.db" github.com/viant/fluxor/dql/workflow/ready'
+      - '"${ruleDir}/fluxor-datly" transcribe get -dir "${project}" -schema -connector workflow -driver sqlite3 -dsn "${ruleDir}/schema.db" github.com/viant/fluxor/dql/workflow/duetask'
+      - '"${ruleDir}/fluxor-datly" transcribe put -dir "${project}" github.com/viant/fluxor/dql/workflow/expiretask'
+      - '"${ruleDir}/fluxor-datly" transcribe get -dir "${project}" -schema -connector workflow -driver sqlite3 -dsn "${ruleDir}/schema.db" github.com/viant/fluxor/dql/workflow/candidate'
+      - '"${ruleDir}/fluxor-datly" transcribe put -dir "${project}" github.com/viant/fluxor/dql/workflow/claim'
+      - '"${ruleDir}/fluxor-datly" transcribe get -dir "${project}" -schema -connector workflow -driver sqlite3 -dsn "${ruleDir}/schema.db" github.com/viant/fluxor/dql/workflow/lease'
+      - '"${ruleDir}/fluxor-datly" transcribe get -dir "${project}" -schema -connector workflow -driver sqlite3 -dsn "${ruleDir}/schema.db" github.com/viant/fluxor/dql/workflow/entry'
+      - '"${ruleDir}/fluxor-datly" transcribe put -dir "${project}" github.com/viant/fluxor/dql/workflow/deliver'
+      - '"${ruleDir}/fluxor-datly" transcribe put -dir "${project}" github.com/viant/fluxor/dql/workflow/enterstep'
+      - '"${ruleDir}/fluxor-datly" transcribe put -dir "${project}" github.com/viant/fluxor/dql/workflow/enterrun'
+      - '"${ruleDir}/fluxor-datly" transcribe put -dir "${project}" github.com/viant/fluxor/dql/workflow/opentask'
+      - '"${ruleDir}/fluxor-datly" transcribe put -dir "${project}" github.com/viant/fluxor/dql/workflow/enterevent'
+      - '"${ruleDir}/fluxor-datly" transcribe get -dir "${project}" -schema -connector workflow -driver sqlite3 -dsn "${ruleDir}/schema.db" github.com/viant/fluxor/dql/workflow/review'
+      - '"${ruleDir}/fluxor-datly" transcribe get -dir "${project}" -schema -connector workflow -driver sqlite3 -dsn "${ruleDir}/schema.db" github.com/viant/fluxor/dql/workflow/visitcount'
+      - '"${ruleDir}/fluxor-datly" transcribe put -dir "${project}" github.com/viant/fluxor/dql/workflow/decide'
+      - '"${ruleDir}/fluxor-datly" transcribe put -dir "${project}" github.com/viant/fluxor/dql/workflow/closetask'
+      - '"${ruleDir}/fluxor-datly" transcribe put -dir "${project}" github.com/viant/fluxor/dql/workflow/closestep'
+      - '"${ruleDir}/fluxor-datly" transcribe put -dir "${project}" github.com/viant/fluxor/dql/workflow/resumerun'
+      - '"${ruleDir}/fluxor-datly" transcribe put -dir "${project}" github.com/viant/fluxor/dql/workflow/nextvisit'
+      - '"${ruleDir}/fluxor-datly" transcribe put -dir "${project}" github.com/viant/fluxor/dql/workflow/enqueue'
+      - '"${ruleDir}/fluxor-datly" transcribe put -dir "${project}" github.com/viant/fluxor/dql/workflow/transitionevent'
+      - '"${ruleDir}/fluxor-datly" transcribe put -dir "${project}" github.com/viant/fluxor/dql/workflow/outputfile'
+      - '"${ruleDir}/fluxor-datly" transcribe put -dir "${project}" github.com/viant/fluxor/dql/workflow/outputslot'
+      - '"${ruleDir}/fluxor-datly" transcribe put -dir "${project}" github.com/viant/fluxor/dql/workflow/sendintent'
+      - '"${ruleDir}/fluxor-datly" transcribe put -dir "${project}" github.com/viant/fluxor/dql/workflow/effectack'
+      - '"${ruleDir}/fluxor-datly" transcribe put -dir "${project}" github.com/viant/fluxor/dql/workflow/pollagent'
+      - '"${ruleDir}/fluxor-datly" transcribe put -dir "${project}" github.com/viant/fluxor/dql/workflow/beginattempt'
+      - '"${ruleDir}/fluxor-datly" transcribe put -dir "${project}" github.com/viant/fluxor/dql/workflow/recordattempt'
+      - '"${ruleDir}/fluxor-datly" transcribe put -dir "${project}" github.com/viant/fluxor/dql/workflow/outputjson'
+      - '"${ruleDir}/fluxor-datly" transcribe get -dir "${project}" -schema -connector workflow -driver sqlite3 -dsn "${ruleDir}/schema.db" github.com/viant/fluxor/dql/workflow/messagefiles'
+      - '"${ruleDir}/fluxor-datly" transcribe get -dir "${project}" -schema -connector workflow -driver sqlite3 -dsn "${ruleDir}/schema.db" github.com/viant/fluxor/dql/workflow/agentinput'
+      - '"${ruleDir}/fluxor-datly" transcribe get -dir "${project}" -schema -connector workflow -driver sqlite3 -dsn "${ruleDir}/schema.db" github.com/viant/fluxor/dql/workflow/cancelstate'
+      - '"${ruleDir}/fluxor-datly" transcribe put -dir "${project}" github.com/viant/fluxor/dql/workflow/cancelrun'
+      - '"${ruleDir}/fluxor-datly" transcribe put -dir "${project}" github.com/viant/fluxor/dql/workflow/cancelwork'
+      - '"${ruleDir}/fluxor-datly" transcribe put -dir "${project}" github.com/viant/fluxor/dql/workflow/canceltasks'
+      - '"${ruleDir}/fluxor-datly" transcribe put -dir "${project}" github.com/viant/fluxor/dql/workflow/cancelvisits'
+      - '"${ruleDir}/fluxor-datly" transcribe put -dir "${project}" github.com/viant/fluxor/dql/workflow/cancelattempts'

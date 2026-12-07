@@ -5,14 +5,12 @@ init:
 pipeline:
   runtime:
     action: run
-    request: '@../../common/runtime'
+    request: '@../../common/ui/runtime'
     params: {runDir: '$runDir', project: '$project', dist: '${params.runDir}/dist'}
   priorDownloads:
-    action: exec:run
-    strictCompletion: true
-    checkError: true
-    commands:
-      - node "${project}/e2e/ui/common/export.mjs" before "${params.runDir}/downloads" "${runDir}"
+    action: storage:remove
+    assets:
+      - URL: ${params.runDir}/downloads/workflow.yaml
   author:
     action: webdriver:run
     sessionID: localhost:${browserPort}
@@ -26,14 +24,17 @@ pipeline:
       - page.getByLabel("Review timeout (seconds)").fill("30")
       - page.getByRole("button","Export YAML").click()
   publish:
-    action: exec:run
-    strictCompletion: true
-    checkError: true
-    commands:
-      - node "${project}/e2e/ui/common/export.mjs" publish "${params.runDir}/downloads" "${runDir}"
+    action: run
+    request: "@../../common/ui/publish"
+    failOnAssertion: true
+    sharedState: true
+    params:
+      builder: $params.baseURL
+      file: ${params.runDir}/downloads/workflow.yaml
+      directory: $runDir
   host:
     action: run
-    request: '@../../../regression/common/serve'
+    request: '@../../common/serve'
     sharedState: true
     params:
       runDir: $runDir
@@ -41,7 +42,7 @@ pipeline:
       revision: timeout-browser
   openReview:
     action: run
-    request: '@../../../regression/common/open_review'
+    request: '@../../common/open_review'
     sharedState: true
     failOnAssertion: true
     params: {startKey: timeout-browser}
@@ -58,7 +59,7 @@ pipeline:
       - expect(page.locator("time[datetime]")).toBeVisible()
   expire:
     action: run
-    request: '@../../../regression/common/settle_timeout'
+    request: '@../../common/settle_timeout'
     failOnAssertion: true
     params: {runDir: '$runDir', id: '$runID', url: '$workflowURL', seconds: 30}
   staleForm:

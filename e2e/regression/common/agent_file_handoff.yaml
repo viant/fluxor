@@ -61,18 +61,68 @@ pipeline:
       scope: ${Records[0].scopeHex}
   interrupted:
     action: exec:run
+    checkError: false
+    commands:
+      - '"${runDir}/host" -dir "${runDir}" -claim 2s -scope "${scope}" -dispatch "${id}" -enter -lose-agent-receipt'
+    extract:
+      - key: expectedError
+        regExpr: (simulated lost agent receipt)
+        required: true
+  verifySubmission:
+    action: dsunit:query
+    datastore: agent
+    SQL: |-
+      SELECT sends, json_extract(request,'$.executor.playbookRevision') AS revision,
+        CASE WHEN json_array_length(request,'$.attachments')=3
+          AND (SELECT COUNT(DISTINCT json_extract(value,'$.bindingId')) FROM json_each(request,'$.attachments'))=3
+          AND (SELECT COUNT(DISTINCT json_extract(value,'$.valueId')) FROM json_each(request,'$.attachments'))=3
+          AND json_extract(request,'$.attachments[0].port') ='source'
+          AND json_extract(request,'$.attachments[0].ordinal') =0
+          AND json_extract(request,'$.attachments[0].kind') ='document'
+          AND json_extract(request,'$.attachments[0].target') ='doc://fixture/brief'
+          AND json_extract(request,'$.attachments[0].revision') ='7'
+          AND json_extract(request,'$.attachments[0].fingerprint') ='ae85875abc2cfe1a4803011c39fe0b4f984274d5499774f024df084594ced6d6'
+          AND json_extract(request,'$.attachments[1].port') ='evidence'
+          AND json_extract(request,'$.attachments[1].ordinal') =0
+          AND json_extract(request,'$.attachments[1].kind') ='attachment'
+          AND json_extract(request,'$.attachments[1].target') ='file://fixture/review.pdf'
+          AND json_extract(request,'$.attachments[1].revision') ='1'
+          AND json_extract(request,'$.attachments[1].fingerprint') ='f5329469c03aeed8ca8879cc83a31f0c523fbc87d2664788dd9927657f14a750'
+          AND json_extract(request,'$.attachments[2].port') ='evidence'
+          AND json_extract(request,'$.attachments[2].ordinal') =1
+          AND json_extract(request,'$.attachments[2].kind') ='link'
+          AND json_extract(request,'$.attachments[2].target') ='https://example.test/source'
+          AND json_extract(request,'$.attachments[2].revision') IS NULL
+          AND json_extract(request,'$.attachments[2].fingerprint') IS NULL THEN 1 ELSE 0 END AS valid
+      FROM execution WHERE hex(dispatch)='${id}'
+    expect:
+      - sends: 1
+        revision: playbook-3
+        valid: 1
+  finishAgent:
+    action: dsunit:sql
+    datastore: agent
+    SQL:
+      - UPDATE execution SET finished=1 WHERE hex(dispatch)='${id}'
+  awaitLeaseExpiry:
+    action: nop
+    sleepTimeMs: 2100
+  recoverSubmission:
+    action: exec:run
     strictCompletion: true
     checkError: true
     commands:
-      - >-
-        if "${runDir}/host" -dir "${runDir}" -claim 2s -scope "${scope}" -dispatch "${id}" -enter -lose-agent-receipt
-        >"${runDir}/agent-files-interrupted.log" 2>&1; then exit 1; fi
-      - grep -Fq 'simulated lost agent receipt' "${runDir}/agent-files-interrupted.log"
-      - python3 "${project}/e2e/regression/cases/022_agent_file_inputs/finish_agent.py" "${runDir}/agent.db" "${id}"
-      - sleep 2
-      - 'test "$("${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scope}" -dispatch "${id}" -enter)" = true'
-      - >-
-        test "$(sqlite3 "${runDir}/agent.db" "SELECT sends FROM execution WHERE HEX(dispatch)='${id}' AND finished=1")" = 1
+      - '"${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scope}" -dispatch "${id}" -enter'
+    extract:
+      - key: advanced
+        regExpr: ^(true)$
+        required: true
+  verifyAgent:
+    action: dsunit:query
+    datastore: agent
+    SQL: SELECT sends FROM execution WHERE HEX(dispatch)='${id}' AND finished=1
+    expect:
+      - sends: 1
   finish:
     action: run
     request: '@enter_visit'

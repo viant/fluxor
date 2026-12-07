@@ -2,33 +2,40 @@ init:
   defaultDriver: mysql
   driver: 'defined $params.driver ? ${params.driver} : $defaultDriver'
   project: $WorkingDirectory(..)
+  instance: $uuid.next
+  mysqlID: fluxor-e2e-${instance}
+  runDir: ${project}/.cache/e2e/${instance}
 pipeline:
   allocate:
-    action: exec:run
-    directory: $project
-    strictCompletion: true
-    checkError: true
-    commands:
-      - python3 -c 'import pathlib, uuid; print(pathlib.Path.cwd() / ".cache/e2e" / uuid.uuid4().hex)'
-    extract:
-      - key: directory
-        regExpr: '(/[^\r\n]+/\.cache/e2e/[0-9a-f]{32})'
-        required: true
-      - key: instance
-        regExpr: '([0-9a-f]{32})'
-        required: true
-    post:
-      runDir: $Data.directory
-      mysqlID: fluxor-e2e-${Data.instance}
+    action: storage:create
+    dest: {URL: '$runDir'}
+    isDir: true
+    mode: 448
+  rule:
+    action: run
+    request: '@rule'
+    failOnAssertion: true
   build:
     action: exec:run
+    env: {GOWORK: "off"}
     directory: $project
     strictCompletion: true
     checkError: true
     timeoutMs: 300000
     commands:
-      - mkdir -p "${project}/.cache/e2e" && mkdir -m 700 "${runDir}"
-      - GOWORK=off go build -o "${runDir}/host" ./e2e/host
+      - go build -o "${runDir}/host" ./e2e/host
+  agent:
+    action: dsunit:register
+    datastore: agent
+    config:
+      driver: sqlite
+      dsn: ${runDir}/agent.db
+  mailbox:
+    action: dsunit:register
+    datastore: mailbox
+    config:
+      driver: sqlite
+      dsn: ${runDir}/mailbox.db
   mysql:
     when: $driver == 'mysql'
     action: run
@@ -95,6 +102,10 @@ pipeline:
         params:
           project: $project
           runDir: $runDir
+  ui:
+    action: run
+    request: '@ui'
+    failOnAssertion: true
   defer:
     host:
       action: process:stop

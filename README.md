@@ -58,21 +58,29 @@ AI Studio embeds `WorkflowBuilder` from `fluxor-ui`. The standalone editor uses 
 
 From `ui`, run `npm ci` and `npm run dev` to open the editor. **Load YAML** opens a version 1 workflow from a local `.yaml` or `.yml` file. **Export YAML** downloads the current graph, including its task bindings, transitions and layout. A file import edits the current draft. AI Studio saves the draft through its existing management action.
 
-Run `endly -r=ui` from `e2e` to build the editor and run its Chromium tests. The suite needs Node.js 22, npm, Python 3 and Chrome or Chromium. Set `CHROME_BIN` to select a browser executable. The suite starts headless Chromium with a temporary browser profile. Its review case builds a workflow from an empty editor, exports it, and starts that exact definition on the Fluxor runtime over MCP. It replaces the host, submits a human decision through the browser, retries a lost response, then runs a fresh worker to completion. The case compares the admitted fingerprint with the export and verifies the terminal state, decision count and drained queue through an independent SQL connection. The YAML case compares the downloaded file with the expected workflow and reopens it in the editor.
+Run `endly -r=ui` from `e2e` to build the editor and run its Chromium tests. On macOS the suite opens Google Chrome by default. Set `CHROME_BIN` to the Chrome or Chromium executable on other systems or to override the default. The suite starts headless Chromium with a temporary browser profile. Its review case builds a workflow from an empty editor, exports it, and starts that exact definition on the Fluxor runtime over MCP. It replaces the host, submits a human decision through the browser, retries a lost response, then runs a fresh worker to completion. The case compares the admitted fingerprint with the export and verifies the terminal state, decision count and drained queue through an independent SQL connection. The YAML case compares the downloaded file with the expected workflow and reopens it in the editor.
 
 ## Durable workflow end-to-end tests
 
-Run the Platform v1 Endly runner from the `e2e` directory. The default suite provisions a disposable Docker MySQL 8 instance on a loopback port. Both database targets apply `schema/workflow.sql`, verify its table inventory and hydrate the numbered cases with DSUnit.
+Use the Endly CLI with nested workflow URL loading and direct CDP support (tested with [92c736bb](https://github.com/viant/endly/commit/92c736bbc08762b4303372007a3083b29fb72b55)), Go, Docker, Node.js 22, npm, OpenSSL and Chrome or Chromium. From the Fluxor project root, run
 
 ```sh
 cd e2e
-endly -r=run
-endly -r=run driver=sqlite
-endly -r=run -selector-mode=path -i=test_run_review_rework driver=sqlite
-endly -r=run -selector-mode=path -i=test_run_group_review driver=sqlite
+endly
 ```
 
-On Docker Desktop, set `DOCKER_HOST` to the active context’s socket if Endly cannot connect. The cases under `regression/cases` carry their own `test.yaml` and `dbsetup/fluxor` fixtures. They exercise the MCP host and check committed rows through an independent database connection. The human-dispatch case starts a review via MCP, delivers the notification to two fresh worker processes and verifies that the inbox contains one assignment. The rework case follows review → edit → review, rejects a second edit beyond the visit limit and approves the same pending task. It verifies all three decisions and their reviewed versions in SQL. Go and Python 3 are required for the host and worker race.
+Endly loads [run.yaml](e2e/run.yaml) by default. It transcribes the workflow DQL, builds the host, starts a disposable Docker MySQL 8 instance on a loopback port, and runs the runtime and headless browser suites. The browser cases use isolated SQLite databases. Endly resolves project paths from the working directory and keeps each run’s files under `.cache/e2e`.
+
+For a narrower run, use these commands from `e2e`.
+
+| Scope | Command |
+| --- | --- |
+| Transcription only | `endly -r=rule` |
+| Headless browser only | `endly -r=ui` |
+| Full suite with SQLite instead of Docker | `endly driver=sqlite` |
+| Review rework on SQLite without rebuilding the UI or transcribing | `endly -selector-mode=path -i=test_run_review_rework -t=allocate,build,agent,mailbox,sqlite,database,sqliteInventory,sqliteConstraints,hydrate,test driver=sqlite` |
+
+Both runtime database targets apply `schema/workflow.sql`, verify the table inventory and check for unwanted CHECK constraints. Endly expands the regression template for each numbered folder under `regression/cases` and `regression/ui`. Each case owns its `test.yaml`. DSUnit hydrates runtime cases from their `dbsetup/fluxor` fixtures. The runtime cases exercise the MCP host and check committed rows through an independent database connection. The human-dispatch case starts a review via MCP, delivers the notification to two fresh worker processes and verifies that the inbox contains one assignment. The rework case follows review → edit → review, rejects a second edit beyond the visit limit and approves the same pending task. It verifies all three decisions and their reviewed versions in SQL.
 
 The named-user, group and role cases use two interactive reviewer identities and the same subject in a second account. They change the fixture directory while a review is open, then check inbox visibility, decision access and the recorded actor. The role case races two authorized reviewers over HTTP. The headless group case leaves a review open across membership removal and completes it through the remaining member’s inbox.
 

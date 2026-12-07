@@ -1,17 +1,35 @@
 init:
   project: $WorkingDirectory(..)
+  driver: sqlite
+  instance: $uuid.next
+  runDir: ${project}/.cache/e2e/${instance}
+  chrome: $env.CHROME_BIN
 pipeline:
   allocate:
-    action: exec:run
-    directory: $project
-    strictCompletion: true
-    checkError: true
-    commands:
-      - python3 e2e/ui/serve.py allocate
-    extract:
-      - {key: runDir, regExpr: 'runDir=(/[A-Za-z0-9_./ -]+/fluxor-ui-[a-z0-9_]+)', required: true}
-    post:
-      runDir: $Data.runDir
+    action: storage:create
+    isDir: true
+    mode: 448
+    dest:
+      URL: $runDir
+  downloads:
+    action: storage:create
+    isDir: true
+    mode: 448
+    dest:
+      URL: ${runDir}/downloads
+  profile:
+    action: storage:create
+    isDir: true
+    mode: 448
+    dest:
+      URL: ${runDir}/profile/Default
+  preferences:
+    action: storage:copy
+    source:
+      URL: ${project}/e2e/regression/common/ui/Preferences
+    dest:
+      URL: ${runDir}/profile/Default/Preferences
+    expand: true
   build:
     action: exec:run
     directory: ${project}/ui
@@ -21,19 +39,73 @@ pipeline:
     commands:
       - npm ci --no-audit --no-fund
       - npm run build -- --mode e2e --outDir "${runDir}/dist"
-  serve:
+  fixture:
     action: exec:run
-    directory: $project
-    timeoutMs: 60000
     strictCompletion: true
     checkError: true
     commands:
-      - python3 e2e/ui/serve.py start "${runDir}"
+      - go build -o "${runDir}/builder" ./e2e/host
+    env:
+      GOWORK: "off"
+    directory: $project
+  serve:
+    action: process:start
+    command: ${runDir}/builder
+    directory: $runDir
+    immuneToHangups: true
+    quoteArguments: true
+    arguments:
+      - -dir
+      - $runDir
+      - -static
+  waitForBuilder:
+    action: nop
+    repeat: 200
+    sleepTimeMs: 100
+    exit: $HasResource('${runDir}/builder.url')
+  address:
+    action: storage:download
+    source:
+      URL: ${runDir}/builder.url
+    destKey: baseURL
+  macChrome:
+    action: exec:run
+    strictCompletion: true
+    checkError: true
+    commands:
+      - open -na "Google Chrome" --args "--headless=new" "--remote-debugging-port=0" "--user-data-dir=${runDir}/profile" "--no-first-run" "--no-default-browser-check" "--window-size=1400,1000" "about:blank"
+    when: $chrome == ''
+  chromeProcess:
+    action: process:start
+    when: $chrome != ''
+    command: $chrome
+    arguments:
+      - --headless=new
+      - --remote-debugging-port=0
+      - --user-data-dir=${runDir}/profile
+      - --no-first-run
+      - --no-default-browser-check
+      - --window-size=1400,1000
+      - about:blank
+    quoteArguments: true
+    immuneToHangups: true
+    directory: $runDir
+  ready:
+    action: nop
+    repeat: 200
+    sleepTimeMs: 100
+    exit: $HasResource('${runDir}/profile/DevToolsActivePort')
+  debugPort:
+    action: exec:run
+    strictCompletion: true
+    checkError: true
+    commands:
+      - head -n 1 "${runDir}/profile/DevToolsActivePort"
     extract:
-      - {key: baseURL, regExpr: 'baseURL=(http://127\.0\.0\.1:[0-9]+)', required: true}
-      - {key: port, regExpr: 'debugPort=([0-9]+)', required: true}
+      - key: port
+        regExpr: ^([0-9]+)$
+        required: true
     post:
-      baseURL: $Data.baseURL
       port: $Data.port
   browser:
     action: webdriver:open
@@ -44,11 +116,11 @@ pipeline:
     pageLoadStrategy: eager
   test:
     tag: $pathMatch
-    subPath: 'ui/cases/${index}_*'
+    subPath: regression/ui/${index}_*
     template:
       case:
         action: run
-        request: '@test'
+        request: "@test"
         failOnAssertion: true
         params:
           project: $project
@@ -56,8 +128,11 @@ pipeline:
           baseURL: $baseURL
           port: $port
   defer:
-    stop:
-      when: $runDir
-      action: exec:run
-      commands:
-        - python3 "${project}/e2e/ui/serve.py" stop "${runDir}"
+    stopBrowser:
+      action: process:stop
+      input: ${runDir}/profile
+      signal: TERM
+    stopServer:
+      action: process:stop
+      input: ${runDir}/builder
+      signal: TERM

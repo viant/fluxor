@@ -3,18 +3,15 @@ init:
   project: $params.project
   browserPort: $params.port
   builderURL: $params.baseURL
-  downloads: ${params.runDir}/downloads
 pipeline:
   runtime:
     action: run
-    request: '@../../common/runtime'
+    request: '@../../common/ui/runtime'
     params: {runDir: '$runDir', project: '$project', dist: '${params.runDir}/dist'}
   recordDownloads:
-    action: exec:run
-    strictCompletion: true
-    checkError: true
-    commands:
-      - node "${project}/e2e/ui/common/export.mjs" before "${downloads}" "${runDir}"
+    action: storage:remove
+    assets:
+      - URL: ${params.runDir}/downloads/workflow.yaml
   authorWorkflow:
     action: webdriver:run
     sessionID: localhost:${browserPort}
@@ -25,7 +22,7 @@ pipeline:
     commands:
       - page.goto("$builderURL")
       - expect(page.getByRole("button","Add task and step")).toBeVisible(30000)
-      - page.locator("input[type=file]").setInputFiles("${project}/e2e/ui/cases/008_agent_file_handoff/prepare.yaml")
+      - page.locator("input[type=file]").setInputFiles("${project}/e2e/regression/ui/008_agent_file_handoff/prepare.yaml")
       - expect(page.getByRole("heading","Files for agent")).toBeVisible()
       - page.getByRole("button","Add attachment port").click()
       - page.locator(".fluxor-outcome:has(select[aria-label='Attachment source 2']) input").fill("evidence")
@@ -35,18 +32,17 @@ pipeline:
       - expect(page.locator(".fluxor-outcome:has(select[aria-label='Attachment source 2']) input")).toHaveValue("evidence")
       - page.getByRole("button","Export YAML").click()
   publishFixture:
-    action: exec:run
-    strictCompletion: true
-    checkError: true
-    commands:
-      - node "${project}/e2e/ui/common/export.mjs" publish "${downloads}" "${runDir}"
-    extract:
-      - {key: hash, regExpr: 'fingerprint=([a-f0-9]{64})', required: true}
-    post:
-      publishedHash: ${Data.hash}
+    action: run
+    request: "@../../common/ui/publish"
+    failOnAssertion: true
+    sharedState: true
+    params:
+      builder: $params.baseURL
+      file: ${params.runDir}/downloads/workflow.yaml
+      directory: $runDir
   host:
     action: run
-    request: '@../../../regression/common/serve'
+    request: '@../../common/serve'
     sharedState: true
     params:
       runDir: $runDir
@@ -54,7 +50,7 @@ pipeline:
       revision: builder-1
   execute:
     action: run
-    request: '@../../../regression/common/agent_file_handoff'
+    request: '@../../common/agent_file_handoff'
     failOnAssertion: true
     params: {runDir: '$runDir', project: '$project', url: '$workflowURL'}
   snapshot:

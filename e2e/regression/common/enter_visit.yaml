@@ -16,4 +16,8 @@ pipeline:
     strictCompletion: true
     checkError: true
     commands:
-      - 'test "$("${params.directory}/host" -dir "${params.directory}" -claim 60s -scope "${scopeHex}" -dispatch "${dispatchHex}" -enter)" = true'
+      - '"${params.directory}/host" -dir "${params.directory}" -claim 60s -scope "${scopeHex}" -dispatch "${dispatchHex}" -enter'
+    extract:
+      - key: advanced
+        regExpr: ^(true)$
+        required: true

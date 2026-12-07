@@ -1,0 +1,19 @@
+pipeline:
+  claim:
+    action: exec:run
+    strictCompletion: true
+    checkError: true
+    commands:
+      - '"${params.dir}/host" -dir "${params.dir}" -scope "${params.scope}" -dispatch "${params.dispatch}" -claim 10m'
+    extract:
+      - key: result
+        regExpr: ^(null|\{.*\})$
+        required: true
+    post:
+      lease: $Data.result
+  save:
+    action: storage:upload
+    sourceKey: lease
+    dest:
+      URL: $params.file
+    mode: 384

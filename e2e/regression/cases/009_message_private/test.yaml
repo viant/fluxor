@@ -66,8 +66,21 @@ pipeline:
     strictCompletion: true
     checkError: true
     commands:
-      - 'test "$("${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${dispatchHex}" -enter)" = true'
-      - 'test "$("${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${dispatchHex}" -enter)" = false'
+      - '"${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${dispatchHex}" -enter'
+    extract:
+      - key: advanced
+        regExpr: ^(true)$
+        required: true
+  retryClaim:
+    action: exec:run
+    strictCompletion: true
+    checkError: true
+    commands:
+      - '"${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${dispatchHex}" -enter'
+    extract:
+      - key: advanced
+        regExpr: ^(false)$
+        required: true
   outbox:
     action: dsunit:query
     datastore: fluxor
@@ -82,15 +95,19 @@ pipeline:
       effectHex: ${Records[0].effectHex}
   denied:
     action: exec:run
-    strictCompletion: true
-    checkError: true
+    checkError: false
     commands:
-      - >-
-        if "${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${effectHex}"
-        -enter >"${runDir}/message-denied.log" 2>&1; then exit 1; fi
-      - rg -q 'attachment unavailable to sender or recipient' "${runDir}/message-denied.log"
-      - >-
-        test "$(sqlite3 "${runDir}/mailbox.db" "SELECT COUNT(*) FROM message WHERE hex(dispatch)='${effectHex}'")" = 0
+      - '"${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${effectHex}" -enter'
+    extract:
+      - key: expectedError
+        regExpr: (attachment unavailable to sender or recipient)
+        required: true
+  verifyNoDelivery:
+    action: dsunit:query
+    datastore: mailbox
+    SQL: SELECT COUNT(*) AS messages FROM message WHERE HEX(dispatch)='${effectHex}'
+    expect:
+      - messages: 0
   stillWaiting:
     action: dsunit:query
     datastore: fluxor

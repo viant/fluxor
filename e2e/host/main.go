@@ -24,6 +24,7 @@ import (
 	"github.com/viant/fluxor"
 	"github.com/viant/fluxor/workflow"
 	workflowmcp "github.com/viant/fluxor/workflow/mcp"
+	"gopkg.in/yaml.v3"
 )
 
 const uri = "workflow://example/document-review"
@@ -183,11 +184,40 @@ func main() {
 	claimTTL := flag.Duration("claim", 0, "claim one dispatch for this duration and exit")
 	scopeHex := flag.String("scope", "", "hexadecimal dispatch scope")
 	dispatchHex := flag.String("dispatch", "", "hexadecimal dispatch ID")
+	static := flag.Bool("static", false, "serve the built workflow editor on loopback")
 	flag.Parse()
+	if *static && *dir != "" {
+		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			log.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(*dir, "builder.url"), []byte("http://"+listener.Addr().String()), 0600); err != nil {
+			log.Fatal(err)
+		}
+		mux := http.NewServeMux()
+		mux.Handle("GET /", http.FileServer(http.Dir(filepath.Join(*dir, "dist"))))
+		// The publication fixture receives the actual browser export and
+		// returns the JSON document accepted by the workflow authority.
+		mux.HandleFunc("POST /definition", func(w http.ResponseWriter, r *http.Request) {
+			var document map[string]any
+			if err := yaml.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<20)).Decode(&document); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			data, err := json.Marshal(document)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write(data)
+		})
+		log.Fatal(http.Serve(listener, mux))
+	}
 	if *dir == "" || (*claimTTL == 0 && (*revision == "" || *definition == "")) {
 		log.Fatal("dir, definition and revision required")
 	}
-	driver, dsn := "sqlite3", filepath.Join(*dir, "workflow.db")+"?_foreign_keys=on&_busy_timeout=5000&_journal_mode=WAL"
+	driver, dsn := "sqlite3", filepath.Join(*dir, "workflow.db")+"?_foreign_keys=on&_busy_timeout=5000&_journal_mode=WAL&_txlock=immediate"
 	port, err := os.ReadFile(filepath.Join(*dir, "mysql.port"))
 	if err == nil {
 		pwd, err := os.ReadFile(filepath.Join(*dir, "mysql.password"))

@@ -61,8 +61,21 @@ pipeline:
     strictCompletion: true
     checkError: true
     commands:
-      - 'test "$("${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${dispatchHex}" -enter)" = true'
-      - 'test "$("${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${dispatchHex}" -enter)" = false'
+      - '"${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${dispatchHex}" -enter'
+    extract:
+      - key: advanced
+        regExpr: ^(true)$
+        required: true
+  retryClaim:
+    action: exec:run
+    strictCompletion: true
+    checkError: true
+    commands:
+      - '"${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${dispatchHex}" -enter'
+    extract:
+      - key: advanced
+        regExpr: ^(false)$
+        required: true
   inbox:
     action: http/runner:send
     requests:
@@ -409,7 +422,11 @@ pipeline:
     strictCompletion: true
     checkError: true
     commands:
-      - 'test "$("${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${nextHex}" -enter)" = true'
+      - '"${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${nextHex}" -enter'
+    extract:
+      - key: advanced
+        regExpr: ^(true)$
+        required: true
   finished:
     action: http/runner:send
     requests:

@@ -34,15 +34,33 @@ pipeline:
       - {dispatch_kind: message}
     post:
       lastDispatch: ${Records[0].id}
-  settleAndRetry:
+  settleDelivery:
     action: exec:run
     strictCompletion: true
     checkError: true
     commands:
-      - 'test "$("${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${lastDispatch}" -enter)" = true'
-      - 'test "$("${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${lastDispatch}" -enter)" = false'
-      - >-
-        test "$(sqlite3 "${runDir}/mailbox.db" "SELECT COUNT(*) || '|' || SUM(sends) FROM message WHERE dispatch IN (CAST(X'${effectHex}' AS TEXT),CAST(X'${lastDispatch}' AS TEXT))")" = '1|1'
+      - '"${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${lastDispatch}" -enter'
+    extract:
+      - key: advanced
+        regExpr: ^(true)$
+        required: true
+  retryDelivery:
+    action: exec:run
+    strictCompletion: true
+    checkError: true
+    commands:
+      - '"${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${lastDispatch}" -enter'
+    extract:
+      - key: advanced
+        regExpr: ^(false)$
+        required: true
+  verifyMailbox:
+    action: dsunit:query
+    datastore: mailbox
+    SQL: SELECT COUNT(*) AS messages, SUM(sends) AS sends FROM message WHERE dispatch IN (CAST(X'${effectHex}' AS TEXT),CAST(X'${lastDispatch}' AS TEXT))
+    expect:
+      - messages: 1
+        sends: 1
   terminal:
     action: run
     request: '@../../common/call_tool'

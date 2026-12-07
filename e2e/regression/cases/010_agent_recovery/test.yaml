@@ -64,8 +64,21 @@ pipeline:
     strictCompletion: true
     checkError: true
     commands:
-      - 'test "$("${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${dispatchHex}" -enter)" = true'
-      - 'test "$("${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${dispatchHex}" -enter)" = false'
+      - '"${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${dispatchHex}" -enter'
+    extract:
+      - key: advanced
+        regExpr: ^(true)$
+        required: true
+  retryClaim:
+    action: exec:run
+    strictCompletion: true
+    checkError: true
+    commands:
+      - '"${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${dispatchHex}" -enter'
+    extract:
+      - key: advanced
+        regExpr: ^(false)$
+        required: true
   queued:
     action: dsunit:query
     datastore: fluxor
@@ -81,15 +94,26 @@ pipeline:
       effectHex: ${Records[0].effectHex}
   interrupted:
     action: exec:run
+    checkError: false
+    commands:
+      - '"${runDir}/host" -dir "${runDir}" -claim 2s -scope "${scopeHex}" -dispatch "${effectHex}" -enter -lose-agent-receipt'
+    extract:
+      - key: expectedError
+        regExpr: (simulated lost agent receipt)
+        required: true
+  awaitLeaseExpiry:
+    action: nop
+    sleepTimeMs: 2100
+  retrySubmission:
+    action: exec:run
     strictCompletion: true
     checkError: true
     commands:
-      - >-
-        if "${runDir}/host" -dir "${runDir}" -claim 2s -scope "${scopeHex}" -dispatch "${effectHex}"
-        -enter -lose-agent-receipt >"${runDir}/agent-interrupted.log" 2>&1; then exit 1; fi
-      - grep -Fq 'simulated lost agent receipt' "${runDir}/agent-interrupted.log"
-      - sleep 2
-      - 'test "$("${runDir}/host" -dir "${runDir}" -claim 2s -scope "${scopeHex}" -dispatch "${effectHex}" -enter)" = true'
+      - '"${runDir}/host" -dir "${runDir}" -claim 2s -scope "${scopeHex}" -dispatch "${effectHex}" -enter'
+    extract:
+      - key: advanced
+        regExpr: ^(true)$
+        required: true
   polling:
     action: dsunit:query
     datastore: fluxor
@@ -101,16 +125,47 @@ pipeline:
       WHERE d.scope_id=X'${scopeHex}' AND d.dispatch_id=X'${effectHex}'
     expect:
       - {dispatch: ready, claim_version: 2, attempt: running, released: 1, identified: 1}
-  completeRemote:
+  completeRemoteRequest:
+    action: dsunit:query
+    datastore: agent
+    SQL: |-
+      SELECT sends, json_extract(request,'$.executor.playbookRevision') AS revision,
+        CASE WHEN json_extract(request,'$.executor.agentRevision')='agent-7'
+          AND json_extract(request,'$.inputs')='{"subject":"Travel review"}'
+          AND json_extract(request,'$.outputs')='{"summary":"string"}' THEN 1 ELSE 0 END AS valid
+      FROM execution WHERE hex(dispatch)='${effectHex}'
+    expect:
+      - sends: 1
+        revision: playbook-3
+        valid: 1
+  completeRemoteFinish:
+    action: dsunit:sql
+    datastore: agent
+    SQL:
+      - UPDATE execution SET finished=1 WHERE hex(dispatch)='${effectHex}'
+  awaitPoll:
+    action: nop
+    sleepTimeMs: 2100
+  collectResult:
     action: exec:run
     strictCompletion: true
     checkError: true
     commands:
-      - >-
-        python3 "${project}/e2e/regression/cases/010_agent_recovery/finish_agent.py" "${runDir}/agent.db" "${effectHex}" subject
-      - sleep 2
-      - 'test "$("${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${effectHex}" -enter)" = true'
-      - 'test "$("${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${effectHex}" -enter)" = false'
+      - '"${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${effectHex}" -enter'
+    extract:
+      - key: advanced
+        regExpr: ^(true)$
+        required: true
+  retryCollection:
+    action: exec:run
+    strictCompletion: true
+    checkError: true
+    commands:
+      - '"${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${effectHex}" -enter'
+    extract:
+      - key: advanced
+        regExpr: ^(false)$
+        required: true
   outputs:
     action: dsunit:query
     datastore: fluxor
@@ -137,7 +192,11 @@ pipeline:
     strictCompletion: true
     checkError: true
     commands:
-      - 'test "$("${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${nextHex}" -enter)" = true'
+      - '"${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${nextHex}" -enter'
+    extract:
+      - key: advanced
+        regExpr: ^(true)$
+        required: true
   reviewDispatch:
     action: dsunit:query
     datastore: fluxor
@@ -156,8 +215,29 @@ pipeline:
     strictCompletion: true
     checkError: true
     commands:
-      - 'test "$("${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${reviewHex}" -enter)" = true'
-      - python3 "${project}/e2e/regression/cases/010_agent_recovery/finish_agent.py" "${runDir}/agent.db" "${reviewHex}" draft
+      - '"${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${reviewHex}" -enter'
+    extract:
+      - key: advanced
+        regExpr: ^(true)$
+        required: true
+  consumeOutput2Request:
+    action: dsunit:query
+    datastore: agent
+    SQL: |-
+      SELECT sends, json_extract(request,'$.executor.playbookRevision') AS revision,
+        CASE WHEN json_extract(request,'$.executor.agentRevision')='agent-7'
+          AND json_extract(request,'$.inputs')='{"draft":"Travel review"}'
+          AND json_extract(request,'$.outputs')='{"draftDoc":"document"}' THEN 1 ELSE 0 END AS valid
+      FROM execution WHERE hex(dispatch)='${reviewHex}'
+    expect:
+      - sends: 1
+        revision: playbook-3
+        valid: 1
+  consumeOutput2Finish:
+    action: dsunit:sql
+    datastore: agent
+    SQL:
+      - UPDATE execution SET finished=1 WHERE hex(dispatch)='${reviewHex}'
   makePollDue:
     action: dsunit:sql
     datastore: fluxor
@@ -168,7 +248,11 @@ pipeline:
     strictCompletion: true
     checkError: true
     commands:
-      - 'test "$("${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${reviewHex}" -enter)" = true'
+      - '"${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${reviewHex}" -enter'
+    extract:
+      - key: advanced
+        regExpr: ^(true)$
+        required: true
   draftDocument:
     action: dsunit:query
     datastore: fluxor
@@ -193,7 +277,11 @@ pipeline:
     strictCompletion: true
     checkError: true
     commands:
-      - 'test "$("${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${terminalHex}" -enter)" = true'
+      - '"${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${terminalHex}" -enter'
+    extract:
+      - key: advanced
+        regExpr: ^(true)$
+        required: true
   completed:
     action: http/runner:send
     requests:

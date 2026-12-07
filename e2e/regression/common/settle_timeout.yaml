@@ -3,29 +3,42 @@ pipeline:
     action: dsunit:query
     datastore: fluxor
     SQL: |
-      SELECT CAST(t.opened_at AS CHAR) AS opened, CAST(t.expires_at AS CHAR) AS deadline,
-             CAST(CURRENT_TIMESTAMP AS CHAR) AS observed, t.status AS task, r.status AS run_state
+      SELECT t.status AS task, r.status AS run_state
       FROM workflow_task t JOIN workflow_run r ON r.scope_id=t.scope_id AND r.run_id=t.run_id
       WHERE HEX(t.run_id)=HEX('${params.id}')
     expect:
       - {task: pending, run_state: waiting}
-    post:
-      opened: ${Records[0].opened}
-      dueAt: ${Records[0].deadline}
-      observed: ${Records[0].observed}
+  deadline:
+    action: dsunit:query
+    datastore: fluxor
+    SQL: SELECT (strftime('%s',expires_at)-strftime('%s',opened_at)) AS seconds FROM workflow_task WHERE HEX(run_id)=HEX('${params.id}')
+    expect:
+      - seconds: $params.seconds
+    when: $driver != 'mysql'
+  mysqlDeadline:
+    action: dsunit:query
+    datastore: fluxor
+    SQL: SELECT TIMESTAMPDIFF(SECOND,opened_at,expires_at) AS seconds FROM workflow_task WHERE HEX(run_id)=HEX('${params.id}')
+    expect:
+      - seconds: $params.seconds
+    when: $driver == 'mysql'
+  waitForDeadline:
+    action: dsunit:query
+    datastore: fluxor
+    SQL: SELECT CASE WHEN expires_at <= CURRENT_TIMESTAMP THEN 'deadline_ready' ELSE 'pending' END AS due FROM workflow_task WHERE HEX(run_id)=HEX('${params.id}')
+    repeat: 36
+    sleepTimeMs: 1000
+    exit: $output:/deadline_ready/
   worker:
     action: exec:run
     strictCompletion: true
     checkError: true
-    timeoutMs: 120000
     commands:
-      - >-
-        python3 -c 'from datetime import datetime; import sys,time;
-        opened,due,now=map(datetime.fromisoformat,sys.argv[1:4]);
-        assert (due-opened).total_seconds()==int(sys.argv[4]);
-        time.sleep(max(0,(due-now).total_seconds()))'
-        "${opened}" "${dueAt}" "${observed}" "${params.seconds}"
-      - 'test "$("${params.runDir}/host" -dir "${params.runDir}" -claim 60s -enter)" = true'
+      - '"${params.runDir}/host" -dir "${params.runDir}" -claim 60s -enter'
+    extract:
+      - key: advanced
+        regExpr: ^(true)$
+        required: true
   runStatus:
     action: http/runner:send
     requests:

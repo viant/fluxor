@@ -1,5 +1,5 @@
 init:
-  fixture: ${params.project}/e2e/ui/cases/002_yaml_roundtrip
+  fixture: ${params.project}/e2e/regression/ui/002_yaml_roundtrip
 pipeline:
   edit:
     action: webdriver:run
@@ -23,13 +23,19 @@ pipeline:
       - expect(page.getByRole("alert")).toBeVisible()
       - expect(page.getByRole("button","Select step approve")).toBeVisible()
       - page.getByRole("button","Export YAML").click()
+  waitForExport:
+    action: nop
+    repeat: 200
+    sleepTimeMs: 100
+    exit: $HasResource('${params.runDir}/downloads/workflow.yaml')
+  readExport:
+    action: storage:download
+    source: {URL: '${params.runDir}/downloads/workflow.yaml'}
+    destKey: exported
   verifyFile:
-    action: exec:run
-    directory: ${params.project}/ui
-    strictCompletion: true
-    checkError: true
-    commands:
-      - node "${fixture}/verify.mjs" "${fixture}/review.yml" "${params.runDir}/downloads/workflow.yaml"
+    action: validator:assert
+    actual: $exported
+    expect: $Cat('${fixture}/expected.yaml')
   reload:
     action: webdriver:run
     sessionID: localhost:${params.port}

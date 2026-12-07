@@ -12,16 +12,91 @@ pipeline:
       definition: $definition
       revision: '1'
   concurrentStarts:
-    action: exec:run
-    directory: ${project}/e2e/regression/cases/001_admission_restart
-    strictCompletion: true
-    checkError: true
-    commands:
-      - python3 starts.py "$workflowURL" admission-1
-    extract:
-      - {key: id, regExpr: 'admittedRunID=([0-9a-f]{64})', required: true}
-    post:
-      concurrentRunID: $Data.id
+    multiAction: true
+    client1:
+      action: run
+      async: true
+      request:
+        URL: ${project}/e2e/regression/common/race_call.yaml
+        async: false
+        params:
+          url: $workflowURL
+          method: workflow_start
+          args:
+            uri: workflow://example/document-review
+            key: admission-1
+            expectedRevision: "1"
+          token: fixture-account-a
+          file: ${runDir}/admit-1.json
+        failOnAssertion: true
+    client2:
+      action: run
+      async: true
+      request:
+        URL: ${project}/e2e/regression/common/race_call.yaml
+        async: false
+        params:
+          url: $workflowURL
+          method: workflow_start
+          args:
+            uri: workflow://example/document-review
+            key: admission-1
+            expectedRevision: "1"
+          token: fixture-account-a
+          file: ${runDir}/admit-2.json
+        failOnAssertion: true
+    client3:
+      action: run
+      async: true
+      request:
+        URL: ${project}/e2e/regression/common/race_call.yaml
+        async: false
+        params:
+          url: $workflowURL
+          method: workflow_start
+          args:
+            uri: workflow://example/document-review
+            key: admission-1
+            expectedRevision: "1"
+          token: fixture-account-a
+          file: ${runDir}/admit-3.json
+        failOnAssertion: true
+    client4:
+      action: run
+      async: true
+      request:
+        URL: ${project}/e2e/regression/common/race_call.yaml
+        async: false
+        params:
+          url: $workflowURL
+          method: workflow_start
+          args:
+            uri: workflow://example/document-review
+            key: admission-1
+            expectedRevision: "1"
+          token: fixture-account-a
+          file: ${runDir}/admit-4.json
+        failOnAssertion: true
+  readReceipts:
+    action: nop
+    init:
+      response1: $LoadJSON('${runDir}/admit-1.json')
+      response2: $LoadJSON('${runDir}/admit-2.json')
+      response3: $LoadJSON('${runDir}/admit-3.json')
+      response4: $LoadJSON('${runDir}/admit-4.json')
+      concurrentRunID: $response1.result.structuredContent.id
+  sameReceipt2:
+    action: validator:assert
+    actual: $response2.result.structuredContent
+    expect: $response1.result.structuredContent
+  sameReceipt3:
+    action: validator:assert
+    actual: $response3.result.structuredContent
+    expect: $response1.result.structuredContent
+  sameReceipt4:
+    action: validator:assert
+    actual: $response4.result.structuredContent
+    expect: $response1.result.structuredContent
   admit:
     action: http/runner:send
     requests:

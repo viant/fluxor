@@ -2,11 +2,11 @@ init:
   - {name: sourceDefinition, from: params.definition, value: '${caseDir}/definition.json'}
 pipeline:
   hydrateDirectory:
-    action: exec:run
-    strictCompletion: true
-    checkError: true
-    commands:
-      - cp "${project}/e2e/regression/common/assignment/memberships.json" "${assignmentDir}/assignment-memberships.next" && mv "${assignmentDir}/assignment-memberships.next" "${assignmentDir}/assignment-memberships.json"
+    action: storage:copy
+    source:
+      URL: ${project}/e2e/regression/common/assignment/memberships.json
+    dest:
+      URL: ${assignmentDir}/assignment-memberships.json
   host:
     action: run
     request: '@../serve'

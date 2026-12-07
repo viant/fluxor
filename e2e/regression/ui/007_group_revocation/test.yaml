@@ -10,14 +10,12 @@ init:
 pipeline:
   runtime:
     action: run
-    request: '@../../common/runtime'
+    request: '@../../common/ui/runtime'
     params: {runDir: '$assignmentDir', project: '$project', dist: '${params.runDir}/dist'}
   priorDownloads:
-    action: exec:run
-    strictCompletion: true
-    checkError: true
-    commands:
-      - node "${project}/e2e/ui/common/export.mjs" before "${params.runDir}/downloads" "${assignmentDir}"
+    action: storage:remove
+    assets:
+      - URL: ${params.runDir}/downloads/workflow.yaml
   authorGroup:
     action: webdriver:run
     sessionID: localhost:${browserPort}
@@ -32,18 +30,17 @@ pipeline:
       - page.getByLabel("Assignee reference").fill("operations")
       - page.getByRole("button","Export YAML").click()
   publish:
-    action: exec:run
-    strictCompletion: true
-    checkError: true
-    commands:
-      - node "${project}/e2e/ui/common/export.mjs" publish "${params.runDir}/downloads" "${assignmentDir}"
-    extract:
-      - {key: hash, regExpr: 'fingerprint=([a-f0-9]{64})', required: true}
-    post:
-      authoredHash: $Data.hash
+    action: run
+    request: "@../../common/ui/publish"
+    failOnAssertion: true
+    sharedState: true
+    params:
+      builder: $params.baseURL
+      file: ${params.runDir}/downloads/workflow.yaml
+      directory: $assignmentDir
   open:
     action: run
-    request: '@../../../regression/common/assignment/open'
+    request: '@../../common/assignment/open'
     sharedState: true
     failOnAssertion: true
     params: {definition: '${assignmentDir}/authored.json'}
@@ -51,7 +48,7 @@ pipeline:
     action: dsunit:query
     datastore: fluxor
     SQL: SELECT LOWER(HEX(definition_hash)) AS fingerprint FROM workflow_run WHERE HEX(run_id)=HEX('${runID}')
-    expect: [{fingerprint: '$authoredHash'}]
+    expect: [{fingerprint: '$publishedHash'}]
   reviewer:
     action: webdriver:run
     sessionID: localhost:${browserPort}
@@ -65,7 +62,7 @@ pipeline:
       - expect(page.getByRole("button","approve")).toBeEnabled()
   revoke:
     action: run
-    request: '@../../../regression/common/assignment/revoke'
+    request: '@../../common/assignment/revoke'
     failOnAssertion: true
   staleForm:
     action: webdriver:run
@@ -98,7 +95,7 @@ pipeline:
       - expect(page.locator("section[aria-label='Visit history']")).toContainText("Reviewed as remaining group member")
   finish:
     action: run
-    request: '@../../../regression/common/assignment/finish'
+    request: '@../../common/assignment/finish'
     failOnAssertion: true
   defer:
     host: {action: 'process:stop', input: '${assignmentDir}/host', signal: TERM}

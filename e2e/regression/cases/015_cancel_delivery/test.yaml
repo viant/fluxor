@@ -53,9 +53,18 @@ pipeline:
     strictCompletion: true
     checkError: true
     commands:
-      - 'test "$("${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${effectHex}" -enter)" = false'
-      - >-
-        test "$(sqlite3 "${runDir}/mailbox.db" "SELECT COUNT(*) || '|' || SUM(sends) FROM message WHERE HEX(dispatch)='${effectHex}'")" = "1|1"
+      - '"${runDir}/host" -dir "${runDir}" -claim 60s -scope "${scopeHex}" -dispatch "${effectHex}" -enter'
+    extract:
+      - key: advanced
+        regExpr: ^(false)$
+        required: true
+  verifyMailbox:
+    action: dsunit:query
+    datastore: mailbox
+    SQL: SELECT COUNT(*) AS messages, SUM(sends) AS sends FROM message WHERE HEX(dispatch)='${effectHex}'
+    expect:
+      - messages: 1
+        sends: 1
   verify:
     action: dsunit:query
     datastore: fluxor

@@ -22,21 +22,136 @@ pipeline:
     request: '@../../common/assignment/revoke'
     failOnAssertion: true
   restoreForRace:
-    action: exec:run
-    strictCompletion: true
-    checkError: true
-    commands:
-      - cp "${project}/e2e/regression/common/assignment/memberships.json" "${assignmentDir}/assignment-memberships.next" && mv "${assignmentDir}/assignment-memberships.next" "${assignmentDir}/assignment-memberships.json"
+    action: storage:copy
+    source:
+      URL: ${project}/e2e/regression/common/assignment/memberships.json
+    dest:
+      URL: ${assignmentDir}/assignment-memberships.json
   race:
-    action: exec:run
-    strictCompletion: true
-    checkError: true
-    commands:
-      - python3 "${caseDir}/reviewers.py" "${workflowURL}" "${taskID}" "${version}" "${reviewHash}"
-    extract:
-      - {key: subject, regExpr: 'winner=(reviewer|observer)', required: true}
+    multiAction: true
+    reviewer:
+      action: run
+      async: true
+      request:
+        URL: ${project}/e2e/regression/common/race_call.yaml
+        async: false
+        params:
+          url: $workflowURL
+          method: workflow_respond
+          args:
+            taskId: $taskID
+            expectedStepVersion: $version
+            reviewHash: $reviewHash
+            key: accept-review
+            outcome: approve
+            attachments:
+              - port: signedReview
+                target: file://fixture/review.pdf
+          token: fixture-assignment-reviewer
+          file: ${assignmentDir}/reviewer.json
+        failOnAssertion: true
+    observer:
+      action: run
+      async: true
+      request:
+        URL: ${project}/e2e/regression/common/race_call.yaml
+        async: false
+        params:
+          url: $workflowURL
+          method: workflow_respond
+          args:
+            taskId: $taskID
+            expectedStepVersion: $version
+            reviewHash: $reviewHash
+            key: accept-review
+            outcome: approve
+            attachments:
+              - port: signedReview
+                target: file://fixture/review.pdf
+          token: fixture-assignment-peer
+          file: ${assignmentDir}/observer.json
+        failOnAssertion: true
+  readReplies:
+    action: nop
+    init:
+      reviewerReply: $LoadJSON('${assignmentDir}/reviewer.json')
+      observerReply: $LoadJSON('${assignmentDir}/observer.json')
+  decided:
+    action: dsunit:query
+    datastore: fluxor
+    SQL: SELECT CAST(actor_subject AS CHAR) AS actor FROM workflow_decision WHERE HEX(task_id)=HEX('${taskID}')
     post:
-      winner: $Data.subject
+      winner: ${Records[0].actor}
+  reviewerReceipt:
+    action: validator:assert
+    actual: $reviewerReply.result.structuredContent
+    expect:
+      taskId: $taskID
+      reviewedVersion: $version
+      outcome: approve
+    when: $winner == 'reviewer'
+  reviewerConflict:
+    action: validator:assert
+    actual: $reviewerReply.error
+    expect:
+      code: -32009
+    when: $winner != 'reviewer'
+  reviewerReplay:
+    action: run
+    request: "@../../common/call_tool"
+    failOnAssertion: true
+    params:
+      url: $workflowURL
+      method: workflow_respond
+      token: fixture-assignment-reviewer
+      args:
+        taskId: $taskID
+        expectedStepVersion: $version
+        reviewHash: $reviewHash
+        key: accept-review
+        outcome: approve
+        attachments:
+          - port: signedReview
+            target: file://fixture/review.pdf
+      expected:
+        result:
+          structuredContent: $reviewerReply.result.structuredContent
+    when: $winner == 'reviewer'
+  observerReceipt:
+    action: validator:assert
+    actual: $observerReply.result.structuredContent
+    expect:
+      taskId: $taskID
+      reviewedVersion: $version
+      outcome: approve
+    when: $winner == 'observer'
+  observerConflict:
+    action: validator:assert
+    actual: $observerReply.error
+    expect:
+      code: -32009
+    when: $winner != 'observer'
+  observerReplay:
+    action: run
+    request: "@../../common/call_tool"
+    failOnAssertion: true
+    params:
+      url: $workflowURL
+      method: workflow_respond
+      token: fixture-assignment-peer
+      args:
+        taskId: $taskID
+        expectedStepVersion: $version
+        reviewHash: $reviewHash
+        key: accept-review
+        outcome: approve
+        attachments:
+          - port: signedReview
+            target: file://fixture/review.pdf
+      expected:
+        result:
+          structuredContent: $observerReply.result.structuredContent
+    when: $winner == 'observer'
   finish:
     action: run
     request: '@../../common/assignment/finish'

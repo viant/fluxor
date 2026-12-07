@@ -5,11 +5,11 @@ init:
 pipeline:
   runtime:
     action: run
-    request: '@../../common/runtime'
+    request: '@../../common/ui/runtime'
     params: {runDir: '$runDir', project: '$project', dist: '${params.runDir}/dist'}
   host:
     action: run
-    request: '@../../../regression/common/serve'
+    request: '@../../common/serve'
     sharedState: true
     params:
       runDir: $runDir
@@ -17,7 +17,7 @@ pipeline:
       revision: cancel-browser
   openReview:
     action: run
-    request: '@../../../regression/common/open_review'
+    request: '@../../common/open_review'
     sharedState: true
     failOnAssertion: true
     params: {startKey: cancel-browser}
@@ -33,7 +33,7 @@ pipeline:
       - expect(page.getByRole("button","approve")).toBeEnabled()
   cancel:
     action: run
-    request: '@../../../regression/common/cancel_run'
+    request: '@../../common/cancel_run'
     failOnAssertion: true
     params:
       url: $workflowURL
