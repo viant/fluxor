@@ -10,17 +10,17 @@ require (
 	github.com/sourcegraph/go-diff v0.7.0
 	github.com/stretchr/testify v1.12.1
 	github.com/viant/afs v1.30.1-0.20260914155934-90e95d483861
-	github.com/viant/bindly v0.5.1-0.20261124233754-ed0b94afa48f
-	github.com/viant/datly v1.1.1-0.20261125034029-0b7809982235
+	github.com/viant/bindly v0.5.1-0.20261212000005-7b3f1af28233
+	github.com/viant/datly v1.2.1-0.20261229203755-fdfc519e6f35
 	github.com/viant/gosh v0.2.4
 	github.com/viant/jsonrpc v0.25.2-0.20261113180529-6b4100cf455d
 	github.com/viant/mcp v0.24.2-0.20261123190721-fe65ff2ff9ca
 	github.com/viant/mcp-protocol v0.19.2-0.20261120030440-3a539e7c1818
 	github.com/viant/parsly v0.3.3
 	github.com/viant/scy v0.35.1-0.20260914041206-699e6c909726
-	github.com/viant/structology v0.10.2-0.20261116121336-d1368d5fc29c
+	github.com/viant/structology v0.10.2-0.20261211235954-f9335cce631b
 	github.com/viant/x v0.6.1-0.20261106041415-0487ec66884b
-	github.com/viant/xdatly v1.0.1-0.20261120212912-e82b9d2b3724
+	github.com/viant/xdatly v1.0.1-0.20261222181431-8f4cfd321082
 	go.opentelemetry.io/otel v1.46.0
 	go.opentelemetry.io/otel/exporters/stdout/stdouttrace v1.24.0
 	go.opentelemetry.io/otel/sdk v1.44.0
@@ -34,6 +34,9 @@ require (
 	github.com/mattn/go-isatty v0.0.24 // indirect
 	github.com/ncruces/go-strftime v1.0.0 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
+	github.com/tiendc/go-deepcopy v1.7.1 // indirect
+	github.com/viant/afsc v1.18.0 // indirect
+	github.com/viant/bigquery v0.5.5-0.20261216183127-bfd20e740181 // indirect
 	modernc.org/libc v1.75.7 // indirect
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.12.1 // indirect
@@ -98,8 +101,8 @@ require (
 	github.com/richardlehane/msoleps v1.0.3 // indirect
 	github.com/spiffe/go-spiffe/v2 v2.6.0 // indirect
 	github.com/tidwall/gjson v1.20.0 // indirect
-	github.com/tidwall/match v1.1.1 // indirect
-	github.com/tidwall/pretty v1.2.0 // indirect
+	github.com/tidwall/match v1.2.0 // indirect
+	github.com/tidwall/pretty v1.2.1 // indirect
 	github.com/tidwall/sjson v1.2.5 // indirect
 	github.com/viant/aerospike v0.4.5-0.20261008043351-154a50202766 // indirect
 	github.com/viant/authz v0.1.2-0.20261112184253-02e92dcfc66b // indirect
@@ -107,10 +110,10 @@ require (
 	github.com/viant/govalidator v0.3.4-0.20260913213120-027a9dd54d73 // indirect
 	github.com/viant/gsheets v0.1.0 // indirect
 	github.com/viant/igo v0.2.0 // indirect
-	github.com/viant/sqlparser v0.13.2-0.20261116181906-966687e8c8a7 // indirect
-	github.com/viant/sqlx v0.26.2-0.20261113032806-87f5818ff1ed // indirect
+	github.com/viant/sqlparser v0.13.2-0.20261212080744-a6379f66acdc // indirect
+	github.com/viant/sqlx v0.26.2-0.20261224024021-a96bf448edda // indirect
 	github.com/viant/structql v0.5.5-0.20261012183420-6a47e96ff5b5 // indirect
-	github.com/viant/tagly v0.4.2-0.20261120031257-b562b1198c35 // indirect
+	github.com/viant/tagly v0.4.2-0.20261130182428-31f894572d63 // indirect
 	github.com/viant/toolbox v0.39.0 // indirect
 	github.com/viant/velty v0.4.1-0.20260915052314-fca47c0595f8 // indirect
 	github.com/viant/xlsy v0.3.2-0.20261116092351-baa9ff16d7d4 // indirect
